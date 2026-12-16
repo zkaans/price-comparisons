@@ -6,7 +6,7 @@ USE pricewise;
 
 CREATE TABLE users (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  full_name VARCHAR(120) NOT NULL,
+  full_name VARCHAR(120) NULL,
   email VARCHAR(255) NOT NULL UNIQUE,
   password_hash VARCHAR(255) NOT NULL,
   role ENUM('user', 'admin') NOT NULL DEFAULT 'user',
@@ -33,7 +33,7 @@ CREATE TABLE products (
   image_url VARCHAR(500) NULL,
   description TEXT NULL,
   specs JSON NULL,
-  min_price DECIMAL(10, 2) NULL CHECK (min_price IS NULL OR min_price > 0),
+  min_price DECIMAL(14, 2) NULL CHECK (min_price IS NULL OR min_price > 0),
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fk_products_category
@@ -48,8 +48,9 @@ CREATE TABLE product_listings (
   store_id INT UNSIGNED NOT NULL,
   external_id VARCHAR(120) NOT NULL,
   url VARCHAR(1000) NOT NULL,
-  current_price DECIMAL(10, 2) NOT NULL CHECK (current_price > 0),
+  current_price DECIMAL(14, 2) NOT NULL CHECK (current_price > 0),
   in_stock BOOLEAN NOT NULL DEFAULT TRUE,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
   last_checked_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   UNIQUE KEY uq_store_external (store_id, external_id),
   INDEX idx_listings_product_price (product_id, current_price),
@@ -62,7 +63,7 @@ CREATE TABLE product_listings (
 CREATE TABLE price_history (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   listing_id BIGINT UNSIGNED NOT NULL,
-  price DECIMAL(10, 2) NOT NULL CHECK (price > 0),
+  price DECIMAL(14, 2) NOT NULL CHECK (price > 0),
   recorded_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_price_history_listing_date (listing_id, recorded_at),
   CONSTRAINT fk_price_history_listing
@@ -72,8 +73,8 @@ CREATE TABLE price_history (
 CREATE TABLE orders (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   user_id BIGINT UNSIGNED NOT NULL,
-  total_amount DECIMAL(10, 2) NOT NULL CHECK (total_amount > 0),
-  status ENUM('pending', 'preparing', 'shipped', 'delivered', 'cancelled') NOT NULL DEFAULT 'pending',
+  total_amount DECIMAL(22, 2) NOT NULL CHECK (total_amount > 0),
+  status ENUM('PENDING', 'CONFIRMED', 'SHIPPED', 'DELIVERED', 'CANCELLED') NOT NULL DEFAULT 'PENDING',
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_orders_user_date (user_id, created_at),
   CONSTRAINT fk_orders_user
@@ -85,7 +86,7 @@ CREATE TABLE order_items (
   order_id BIGINT UNSIGNED NOT NULL,
   listing_id BIGINT UNSIGNED NOT NULL,
   quantity INT UNSIGNED NOT NULL CHECK (quantity > 0),
-  unit_price DECIMAL(10, 2) NOT NULL CHECK (unit_price > 0),
+  unit_price DECIMAL(14, 2) NOT NULL CHECK (unit_price > 0),
   CONSTRAINT fk_order_items_order
     FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
   CONSTRAINT fk_order_items_listing
@@ -96,10 +97,12 @@ CREATE TABLE price_alerts (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   user_id BIGINT UNSIGNED NOT NULL,
   product_id BIGINT UNSIGNED NOT NULL,
-  target_price DECIMAL(10, 2) NOT NULL CHECK (target_price > 0),
+  target_price DECIMAL(14, 2) NOT NULL CHECK (target_price > 0),
   is_triggered BOOLEAN NOT NULL DEFAULT FALSE,
+  -- NULL when triggered so MySQL UNIQUE allows re-creating an alert after trigger while blocking duplicate pending triples
+  pending_key TINYINT AS (IF(is_triggered = 0, 1, NULL)) STORED,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE KEY uq_user_product_alert (user_id, product_id),
+  UNIQUE KEY uq_pending_alert (user_id, product_id, target_price, pending_key),
   INDEX idx_alerts_product_active (product_id, is_triggered, target_price),
   CONSTRAINT fk_alerts_user
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
