@@ -4,6 +4,7 @@ import './Dashboard.css'
 import {
   categories as apiCategories,
   search as apiSearch,
+  liveSearch as apiLiveSearch,
   detail as apiDetail,
   compare as apiCompare,
   history as apiHistory,
@@ -124,6 +125,11 @@ function Dashboard({ onLogout }: DashboardProps) {
 
   const [notifications, setNotifications] = useState<string[]>([])
   const [message, setMessage] = useState('')
+  const [liveResults, setLiveResults] = useState<
+    { name: string; store: string; normalized_price: number; url: string }[]
+  >([])
+  const [liveLoading, setLiveLoading] = useState(false)
+  const [liveNote, setLiveNote] = useState('')
 
   const [userProfile, setUserProfile] = useState<UserProfile>(() => {
     const saved = localStorage.getItem('userProfile')
@@ -400,6 +406,42 @@ function Dashboard({ onLogout }: DashboardProps) {
       setMessage('Sipariş başarıyla oluşturuldu.')
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Sipariş oluşturulamadı.')
+    }
+  }
+
+  const handleLiveSearch = async () => {
+    const q = search.trim()
+    if (q.length < 2) {
+      setMessage('Canlı arama için en az 2 karakter gir (örn: iPhone 16 128 GB).')
+      return
+    }
+    setLiveLoading(true)
+    setLiveNote('')
+    setLiveResults([])
+    try {
+      const data = await apiLiveSearch(q)
+      const ranked = data?.price_analysis?.ranked_products ?? []
+      if (ranked.length > 0) {
+        setLiveResults(ranked)
+        setLiveNote(`Tam eşleşen ${ranked.length} mağaza ilanı (en ucuzdan pahalıya)`)
+      } else {
+        const fallback = (data?.matching_results?.uncertain ?? [])
+          .map((item: any) => item.product)
+          .filter((p: any) => p?.normalized_price > 0)
+          .sort((a: any, b: any) => a.normalized_price - b.normalized_price)
+        setLiveResults(fallback)
+        setLiveNote(
+          fallback.length > 0
+            ? `Yakın eşleşen ${fallback.length} mağaza ilanı (en ucuzdan pahalıya)`
+            : 'Canlı mağaza sonucu bulunamadı.'
+        )
+      }
+    } catch (error) {
+      setLiveNote(
+        error instanceof Error ? error.message : 'Canlı arama başarısız.'
+      )
+    } finally {
+      setLiveLoading(false)
     }
   }
 
@@ -715,10 +757,20 @@ function Dashboard({ onLogout }: DashboardProps) {
                 <div className="product-toolbar">
                   <input
                     type="text"
-                    placeholder="Ürün ara..."
+                    placeholder="Ürün ara... (Canlı için örn: iPhone 16 128 GB)"
                     value={search}
                     onChange={(event) => setSearch(event.target.value)}
                   />
+
+                  {activePage === 'Ürün Arama' && (
+                    <button
+                      type="button"
+                      disabled={liveLoading}
+                      onClick={handleLiveSearch}
+                    >
+                      {liveLoading ? 'Aranıyor...' : 'Canlı Mağaza Ara'}
+                    </button>
+                  )}
 
                   <select
                     value={selectedCategory}
@@ -742,6 +794,42 @@ function Dashboard({ onLogout }: DashboardProps) {
                     <option value="name">Ürün Adına Göre</option>
                   </select>
                 </div>
+
+                {activePage === 'Ürün Arama' && (liveNote || liveResults.length > 0) && (
+                  <div className="price-history-card">
+                    <div className="price-history-header">
+                      <div>
+                        <h3>Canlı Mağaza Sonuçları (SerpApi)</h3>
+                        <p>{liveNote}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLiveResults([])
+                          setLiveNote('')
+                        }}
+                      >
+                        Temizle
+                      </button>
+                    </div>
+                    {liveResults.map((item, index) => (
+                      <div className="comparison-item" key={`${item.store}-${index}`}>
+                        <div className="comparison-product-info">
+                          <strong>{item.name}</strong>
+                          <p>{item.store}</p>
+                        </div>
+                        <div className="comparison-product-price">
+                          <strong>{formatPrice(item.normalized_price)}</strong>
+                          {item.url && (
+                            <a href={item.url} target="_blank" rel="noreferrer">
+                              Mağazaya Git →
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
 
                 {activePage === 'Fiyat Karşılaştırma' && (
                   <div className="comparison-panel">

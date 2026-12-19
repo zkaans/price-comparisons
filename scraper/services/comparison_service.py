@@ -10,7 +10,6 @@ from scraper.services.data_collector import DataCollector
 from scraper.services.data_cleaner import DataCleaner
 from scraper.services.advanced_matcher import AdvancedProductMatcher
 from scraper.services.price_analyzer import PriceAnalyzer
-from scraper.services.history_analyzer import HistoryAnalyzer
 
 
 class PriceComparisonService:
@@ -28,11 +27,7 @@ class PriceComparisonService:
         )
 
         self.price_analyzer = PriceAnalyzer()
-
-        self.history_analyzer = HistoryAnalyzer(
-            window_size=3,
-            trend_threshold=1.0
-        )
+        self._history_analyzer = None
 
     @staticmethod
     def serialize(value):
@@ -140,7 +135,15 @@ class PriceComparisonService:
 
             price_records.append(price_record)
 
-        result = self.history_analyzer.analyze(
+        if self._history_analyzer is None:
+            from scraper.services.history_analyzer import HistoryAnalyzer
+
+            self._history_analyzer = HistoryAnalyzer(
+                window_size=3,
+                trend_threshold=1.0
+            )
+
+        result = self._history_analyzer.analyze(
             price_records
         )
 

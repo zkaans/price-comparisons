@@ -5,6 +5,7 @@ from fastapi import APIRouter, Query
 from pydantic import PositiveInt
 
 from backend.core.dependencies import service
+from backend.core.errors import Problem
 from backend.schemas import Category, Comparison, Detail, Page, Point
 from backend.services.catalog import ProductService
 
@@ -60,3 +61,16 @@ def history(
 ) -> list[Point]:
     """Return chronological observations grouped by listing on the client."""
     return s.history(product_id, days)
+
+
+@router.get("/live-search", tags=["Products"])
+def live_search(q: str = Query(..., min_length=2, max_length=150)) -> dict:
+    """Run live Google Shopping TR search via scraper module."""
+    from scraper.services.comparison_service import PriceComparisonService
+
+    try:
+        return PriceComparisonService().search(q)
+    except ValueError as exc:
+        raise Problem(503, f"Live search unavailable: {exc}") from None
+    except Exception as exc:
+        raise Problem(503, f"Live search failed: {exc}") from None

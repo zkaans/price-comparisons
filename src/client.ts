@@ -23,6 +23,7 @@ export function logout() { socket?.close(); token = '' }
 export const me = () => json('/auth/me','GET',undefined,true)
 export const categories = () => json('/categories')
 export const search = (filters:Record<string,string>) => json('/products?' + new URLSearchParams(filters))
+export const liveSearch = (q:string) => json('/live-search?' + new URLSearchParams({q}))
 export const detail = (id:number) => json('/products/' + id)
 export const compare = (id:number) => json('/products/' + id + '/prices')
 export const history = (id:number,days=30) => json('/products/' + id + '/history?days=' + days)

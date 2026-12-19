@@ -43,9 +43,11 @@ Mevcut kod yapısı ve testler bozulmadan yalnızca minimum ekleme/düzeltme yap
 - **`src/Dashboard.tsx`**
   - `menuItems` dizisine `{ name: 'Fiyat Alarmlarım', icon: '♧' }` eklendi; önceden yazılı olan ama menüde görünmeyen alarm listeleme/silme sayfası erişilebilir oldu.
   - WebSocket `listen()` callback içine `if (data?.type === 'ready') return` eklendi; bağlantı açılışındaki sahte `"Yeni fiyat bildirimi geldi."` uyarısı engellendi ve gerçek alarmlar `ürün: fiyat (Hedef: ...)` biçiminde gösterildi.
+  - `Ürün Arama` çubuğuna **Canlı Mağaza Ara** butonu (`handleLiveSearch`) ve sonuç kartı eklendi; `GET /api/live-search?q=...` çıktısını (tam eşleşen `ranked_products`, yoksa yakın eşleşen `uncertain`) ucuzdan pahalıya sıralayıp mağaza linkleriyle gösterir.
 - **`src/client.ts`**
   - `base` URL varsayılanı: yerelde (`vite`) `http://127.0.0.1:8000`, Vercel production derlemesinde (`import.meta.env.PROD`) `/api` olacak şekilde ayarlandı (`VITE_API_BASE_URL` verilirse onu kullanır).
   - `listen()` içinde göreli `/api` adresi kullanıldığında WebSocket bağlantısının `window.location.origin` üzerinden `wss://.../api/ws/alerts` kurması sağlandı.
+  - `liveSearch(q)` eklendi (`GET /live-search?q=...`).
 
 ### 2. Kişi — Alp (`backend/`)
 - **`backend/.env.example` (Yeni)**
@@ -54,6 +56,8 @@ Mevcut kod yapısı ve testler bozulmadan yalnızca minimum ekleme/düzeltme yap
   - `REPOSITORY_MODE=mysql` modunda `ModuleNotFoundError` olmaması için `pymysql>=1.1.0` ve `cryptography>=42.0.0` eklendi.
 - **`backend/main.py`**
   - `os` import edildi; `lifespan` içinde mock JWT anahtarı yenilemesi `if cfg.repository_mode == "mock" and not os.getenv("VERCEL"):` yapıldı. Yerelde yeniden başlatmada eski token'ları geçersiz kılma davranışı korundu, Vercel serverless soğuk başlangıçlarında kullanıcı oturumlarının düşmesi önlendi.
+- **`backend/routers/catalog.py`**
+  - `GET /live-search?q=...` endpoint'i eklendi; Sinan'ın `PriceComparisonService().search(q)` servisini çağırır, `SERPAPI_KEY` yoksa temiz `503` döner.
 
 ### 3. Kişi — Kaan (`database/`)
 - **`database/connection.py`**
@@ -66,6 +70,8 @@ Mevcut kod yapısı ve testler bozulmadan yalnızca minimum ekleme/düzeltme yap
 ### 4. Kişi — Sinan (`scraper/`)
 - **`scraper/services/data_cleaner.py`**
   - `detect_condition()` son dönüşü `"unknown"` yerine `"new"` yapıldı (1 satır). İkinci el / yenilenmiş / aksesuar / kiralık filtreleri önceden çalıştığı için korunur; başlığında açıkça `"sıfır"` yazmayan normal mağaza ilanlarının elenmesi engellendi (`test_advanced_matcher.py` 30/30 geçmeye devam eder).
+- **`scraper/services/comparison_service.py`**
+  - `HistoryAnalyzer` (`pandas`) import'u yalnızca `analyze_history()` içinde lazy-load olacak şekilde taşındı; böylece Vercel'de `/api/live-search` için ağır `pandas/numpy` paketine gerek kalmadı.
 - **`scraper/run_sync.py` (Yeni)**
   - `scraper` -> `database` -> `backend` köprüsü.
   - `get_products()` ile ürünleri okur, `specs` bilgisini arama sorgusuna ekler.
@@ -76,7 +82,7 @@ Mevcut kod yapısı ve testler bozulmadan yalnızca minimum ekleme/düzeltme yap
 ### Deploy Katmanı (Vercel)
 - **`api/index.py` (Yeni):** `backend.main:app` uygulamasını Vercel Python serverless ortamında `/api` öneki altında çalıştıran ASGI sarmalayıcı (`StripApiPrefixMiddleware`, `ALLOWED_ORIGINS` otomatik Vercel domain ekleme ve lifespan atlanırsa lazy başlatma).
 - **`vercel.json` (Yeni):** Vite statik frontend + `/api/*` Python function rewrite yönlendirmeleri.
-- **`requirements.txt` (Yeni — kök dizin):** Vercel Python runtime bağımlılık listesi.
+- **`requirements.txt` (Yeni — kök dizin):** Vercel Python runtime bağımlılık listesi (`requests` dahil).
 - **`.gitignore`:** `.vercel` eklendi.
 
 ---
@@ -104,3 +110,7 @@ Mevcut kod yapısı ve testler bozulmadan yalnızca minimum ekleme/düzeltme yap
 
 **Mock Modu (MySQL olmadan):**
 - `backend/.env` içinde `REPOSITORY_MODE=mock` ve `MOCK_PASSWORD=DemoPass123!` bırak -> Backend ve Frontend hemen çalışır.
+
+**Canlı Mağaza Aramasını (SerpApi) Aktif Etme:**
+- Yerelde: kök `.env` veya `scraper/.env` içine `SERPAPI_KEY=<anahtar>` yaz.
+- Vercel'de: `vercel env add SERPAPI_KEY production` (veya Vercel Dashboard -> Settings -> Environment Variables -> `SERPAPI_KEY`) ekleyip yeniden deploy et.
