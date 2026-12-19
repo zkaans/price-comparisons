@@ -1,4 +1,6 @@
+
 import { useState, type FormEvent } from 'react'
+import { login as apiLogin, register as apiRegister } from './client'
 import './Auth.css'
 
 type AuthProps = {
@@ -6,72 +8,48 @@ type AuthProps = {
   onLogin: () => void
 }
 
-type RegisteredUser = {
-  name: string
-  email: string
-  password: string
-}
-
 function Auth({ onBack, onLogin }: AuthProps) {
   const [isLogin, setIsLogin] = useState(true)
-  const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [loading, setLoading] = useState(false)
 
-  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
+
+    if (password.length < 10) {
+      alert('Şifre en az 10 karakter olmalıdır.')
+      return
+    }
 
     const normalizedEmail = email.trim().toLowerCase()
 
-    const registeredUsers: RegisteredUser[] = JSON.parse(
-      localStorage.getItem('registeredUsers') || '[]'
-    )
+    setLoading(true)
 
-    if (isLogin) {
-      const user = registeredUsers.find(
-        (registeredUser) =>
-          registeredUser.email === normalizedEmail &&
-          registeredUser.password === password
-      )
+    try {
+      if (isLogin) {
+        await apiLogin(normalizedEmail, password)
 
-      if (!user) {
-        alert('E-posta adresi veya şifre hatalı. Önce kayıt olmalısınız.')
-        return
+        alert('Giriş başarılı!')
+        onLogin()
+      } else {
+        await apiRegister(normalizedEmail, password)
+
+        alert('Kayıt başarılı! Şimdi giriş yapabilirsiniz.')
+
+        setIsLogin(true)
+        setEmail(normalizedEmail)
+        setPassword('')
       }
-
-      localStorage.setItem('currentUser', JSON.stringify(user))
-      onLogin()
-      return
+    } catch (error) {
+      alert(
+        error instanceof Error
+          ? error.message
+          : 'Bir hata oluştu. Tekrar deneyin.'
+      )
+    } finally {
+      setLoading(false)
     }
-
-    const emailAlreadyExists = registeredUsers.some(
-      (registeredUser) => registeredUser.email === normalizedEmail
-    )
-
-    if (emailAlreadyExists) {
-      alert('Bu e-posta adresiyle daha önce kayıt olunmuş.')
-      return
-    }
-
-    const newUser: RegisteredUser = {
-      name: name.trim(),
-      email: normalizedEmail,
-      password,
-    }
-
-    registeredUsers.push(newUser)
-
-    localStorage.setItem(
-      'registeredUsers',
-      JSON.stringify(registeredUsers)
-    )
-
-    alert('Kayıt başarılı! Şimdi giriş yapabilirsiniz.')
-
-    setIsLogin(true)
-    setName('')
-    setEmail('')
-    setPassword('')
   }
 
   return (
@@ -108,7 +86,9 @@ function Auth({ onBack, onLogin }: AuthProps) {
             </button>
           </div>
 
-          <h1>{isLogin ? 'Tekrar Hoş Geldin!' : 'Hesap Oluştur'}</h1>
+          <h1>
+            {isLogin ? 'Tekrar Hoş Geldin!' : 'Hesap Oluştur'}
+          </h1>
 
           <p className="auth-subtitle">
             {isLogin
@@ -117,19 +97,6 @@ function Auth({ onBack, onLogin }: AuthProps) {
           </p>
 
           <form onSubmit={handleSubmit}>
-            {!isLogin && (
-              <div className="auth-field">
-                <label>Ad Soyad</label>
-                <input
-                  type="text"
-                  placeholder="Adınız ve soyadınız"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  required
-                />
-              </div>
-            )}
-
             <div className="auth-field">
               <label>E-posta Adresi</label>
               <input
@@ -145,21 +112,31 @@ function Auth({ onBack, onLogin }: AuthProps) {
               <label>Şifre</label>
               <input
                 type="password"
-                placeholder="Şifrenizi girin"
+                placeholder="En az 10 karakter"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                minLength={6}
+                minLength={10}
                 required
               />
             </div>
 
-            <button className="auth-submit" type="submit">
-              {isLogin ? 'Giriş Yap' : 'Hesap Oluştur'}
+            <button
+              className="auth-submit"
+              type="submit"
+              disabled={loading}
+            >
+              {loading
+                ? 'Lütfen bekleyin...'
+                : isLogin
+                  ? 'Giriş Yap'
+                  : 'Hesap Oluştur'}
             </button>
           </form>
 
           <div className="auth-switch">
-            {isLogin ? 'Henüz hesabın yok mu?' : 'Zaten hesabın var mı?'}
+            {isLogin
+              ? 'Henüz hesabın yok mu?'
+              : 'Zaten hesabın var mı?'}
 
             <button
               onClick={() => setIsLogin(!isLogin)}
