@@ -2,6 +2,7 @@
 
 import asyncio
 import hmac
+import os
 from contextlib import asynccontextmanager
 from queue import Queue
 from secrets import token_bytes
@@ -38,7 +39,7 @@ async def lifespan(app: FastAPI):
         raise RuntimeError("Already running")
     cfg = state.settings
     # Mock IDs are reused after restart. Invalidate tokens from the previous store.
-    if cfg.repository_mode == "mock":
+    if cfg.repository_mode == "mock" and not os.getenv("VERCEL"):
         derived = hmac.digest(
             cfg.jwt_secret_key.get_secret_value().encode(), token_bytes(32), "sha256"
         ).hex()

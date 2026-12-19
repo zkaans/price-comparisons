@@ -639,3 +639,17 @@ def upsert_listing(store_id: int, external_id: str, url: str,
             "old_price": old_price,
             "new_price": price,
         }
+
+
+def get_or_create_store(name: str, base_url: str = "https://example.com") -> int:
+    clean_name = name.strip() or "Unknown"
+    with _db_cursor(commit=True) as cur:
+        cur.execute("SELECT id FROM stores WHERE name = %s", (clean_name,))
+        row = cur.fetchone()
+        if row:
+            return int(row["id"])
+        cur.execute(
+            "INSERT INTO stores (name, base_url) VALUES (%s, %s)",
+            (clean_name, base_url),
+        )
+        return int(cur.lastrowid)

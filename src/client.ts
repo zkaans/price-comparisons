@@ -1,5 +1,5 @@
 // Copy into the Vite source tree when wiring the existing components.
-const base = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/$/, '')
+const base = (import.meta.env.VITE_API_BASE_URL || (import.meta.env.PROD ? '/api' : 'http://127.0.0.1:8000')).replace(/\/$/, '')
 let token = ''
 let socket: WebSocket | undefined
 
@@ -35,7 +35,10 @@ export const alerts = () => json('/alerts','GET',undefined,true)
 export const removeAlert = (id:number) => request('/alerts/' + id,'DELETE',undefined,true)
 export function listen(onMessage:(data:unknown)=>void) {
   socket?.close()
-  const ws = new WebSocket(base.replace(/^http/,'ws') + '/ws/alerts')
+  const wsBase = base.startsWith('/')
+    ? window.location.origin.replace(/^http/, 'ws') + base
+    : base.replace(/^http/, 'ws')
+  const ws = new WebSocket(wsBase + '/ws/alerts')
   socket = ws
   ws.onopen = () => ws.send(token)
   ws.onmessage = event => onMessage(JSON.parse(event.data))

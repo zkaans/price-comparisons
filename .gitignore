@@ -36,3 +36,10 @@ alp-backend/
 
 # Old local server
 server/
+
+# Vercel
+.vercel
+.env*
+!.env.example
+!backend/.env.example
+!scraper/.env.example

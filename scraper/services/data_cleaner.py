@@ -90,7 +90,8 @@ class DataCleaner:
         if re.search(r"\b(sıfır|sifir|brand new)\b", text):
             return "new"
 
-        return "unknown"
+        # shortcut: default retail listings without used/refurbished keywords to new
+        return "new"
 
 
     @staticmethod

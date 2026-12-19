@@ -145,6 +145,7 @@ function Dashboard({ onLogout }: DashboardProps) {
     { name: 'Ürün Arama', icon: '⌕' },
     { name: 'Fiyat Karşılaştırma', icon: '⇄' },
     { name: 'Takip Ettiğim Ürünler', icon: '♡' },
+    { name: 'Fiyat Alarmlarım', icon: '♧' },
     { name: 'Siparişlerim', icon: '▤' },
     { name: 'Hesap Ayarları', icon: '⚙' }
   ]
@@ -255,8 +256,10 @@ function Dashboard({ onLogout }: DashboardProps) {
   // Canlı fiyat alarmı bildirimleri.
   useEffect(() => {
     const socket = listen((data: any) => {
-      const notification =
-        data.message || data.product_name || 'Yeni fiyat bildirimi geldi.'
+      if (data?.type === 'ready') return
+      const notification = data?.product_name
+        ? `${data.product_name}: ${formatPrice(data.current_price)} (Hedef: ${formatPrice(data.target_price)})`
+        : data?.message || 'Yeni fiyat bildirimi geldi.'
 
       setNotifications((previous) => [notification, ...previous])
     })
