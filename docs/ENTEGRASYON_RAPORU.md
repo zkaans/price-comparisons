@@ -16,12 +16,13 @@
 
 ```text
 [4. Scraper — Sinan]
-  scraper/run_sync.py
+  scraper/run_sync.py (--apply, --product-id)
     ├── database/repository.py :: get_products()          (aktif katalog ürünlerini okur)
-    ├── scraper/services/comparison_service.py            (veya --demo ile DemoProvider)
-    ├── database/repository.py :: get_or_create_store()   (yeni mağaza ID'si bulur/oluşturur)
+    ├── scraper/services/query_builder.py                 (specs'ten arama sorgusu üretir)
+    ├── scraper/services/comparison_service.py            (SerpApi + temizleme + eşleştirme)
+    ├── database/connection.py :: SELECT id, name stores  (kayıtlı mağaza ID'lerini eşler)
     ├── database/repository.py :: upsert_listing()        (ilan + price_history yazar)
-    └── TCP 127.0.0.1:9000 -> price_updated JSON          (fiyat değiştiyse Backend'i uyarır)
+    └── TCP 127.0.0.1:9000 -> price_updated JSON          (fiyat değiştiyse 3 denemeli bildirim)
                 │
                 ▼
 [3. Database — Kaan] (database/connection.py, repository.py, schema.sql)
@@ -68,16 +69,18 @@ Mevcut kod yapısı ve testler bozulmadan yalnızca minimum ekleme/düzeltme yap
   - `python-dotenv>=1.0.0` eklendi.
 
 ### 4. Kişi — Sinan (`scraper/`)
-- **`scraper/services/data_cleaner.py`**
-  - `detect_condition()` son dönüşü `"unknown"` yerine `"new"` yapıldı (1 satır). İkinci el / yenilenmiş / aksesuar / kiralık filtreleri önceden çalıştığı için korunur; başlığında açıkça `"sıfır"` yazmayan normal mağaza ilanlarının elenmesi engellendi (`test_advanced_matcher.py` 30/30 geçmeye devam eder).
+- **`scraper/services/data_cleaner.py`** *(Sinan `72e4730` ile güncellendi)*
+  - `detect_condition()` NFKD Unicode normalizasyonu (`ı -> i`), `"2.el"`/`"kullanilmis"` anahtar kelimeleri ve varsayılan `"new"` dönüşü eklendi. İkinci el / yenilenmiş / aksesuar / kiralık filtreleri korunur.
+- **`scraper/services/query_builder.py` & `scraper/tests/test_query_builder.py`** *(Sinan `72e4730` — Yeni)*
+  - Katalogdaki `products.specs` (`ram`, `ssd`/`storage`, `edition`) alanlarından `AdvancedProductMatcher` uyumlu arama sorgusu üretir.
 - **`scraper/services/comparison_service.py`**
   - `HistoryAnalyzer` (`pandas`) import'u yalnızca `analyze_history()` içinde lazy-load olacak şekilde taşındı; böylece Vercel'de `/api/live-search` için ağır `pandas/numpy` paketine gerek kalmadı.
-- **`scraper/run_sync.py` (Yeni)**
-  - `scraper` -> `database` -> `backend` köprüsü.
-  - `get_products()` ile ürünleri okur, `specs` bilgisini arama sorgusuna ekler.
-  - `--demo` bayrağıyla `DemoProvider` kullanarak SerpApi kotası harcamadan çalışır; normal çalıştırmada `PriceComparisonService` (SerpApi) kullanır.
-  - Sonuçları `get_or_create_store()` + `upsert_listing()` ile MySQL'e yazar.
-  - `old_price is not None` ve fiyat değişmişse `127.0.0.1:9000` TCP portuna `\n` sonlandırmalı JSON `price_updated` olayı yollar.
+- **`scraper/run_sync.py`** *(Sinan `72e4730` sürümü birleştirildi)*
+  - `scraper` -> `database` -> `backend` köprüsü (`--apply`, `--product-id`).
+  - `get_products()` ile ürünleri okur, `build_search_query()` ile sorgu üretir (`Galaxy Tab` atlanır), `stores` tablosundaki kayıtlı mağazalar için `upsert_listing()` çağırır.
+  - Fiyat değişmişse `127.0.0.1:9000` TCP portuna `\n` sonlandırmalı JSON `price_updated` olayı yollar (8192 byte sınırı, `busy` durumunda 3 deneme).
+- **`scraper/README.md`** *(Sinan `72e4730`)*
+  - Bölüm 14 (Database and Backend Integration) eklendi.
 
 ### Deploy Katmanı (Vercel)
 - **`api/index.py` (Yeni):** `backend.main:app` uygulamasını Vercel Python serverless ortamında `/api` öneki altında çalıştıran ASGI sarmalayıcı (`StripApiPrefixMiddleware`, `ALLOWED_ORIGINS` otomatik Vercel domain ekleme ve lifespan atlanırsa lazy başlatma).
@@ -90,6 +93,7 @@ Mevcut kod yapısı ve testler bozulmadan yalnızca minimum ekleme/düzeltme yap
 ## 4. Doğrulama Sonuçları
 - `backend\.venv\Scripts\python.exe -m pytest backend/tests -q` -> **17 passed**
 - `backend\.venv\Scripts\python.exe -m scraper.tests.test_advanced_matcher` -> **30/30 passed (100.0 %)**
+- `backend\.venv\Scripts\python.exe -m scraper.tests.test_query_builder` -> **4/4 sorgu doğrulandı**
 - `RealRepositoryAdapter()` imza eşleşme kontrolü -> **DB_ADAPTER_OK**
 - `api/index.py` `TestClient` (`/api/health`, `/api/products`, `/api/auth/login`) -> **200 OK**
 - `npm run build` (`tsc -b && vite build`) -> **Başarılı** (`dist/` üretildi)
@@ -106,7 +110,7 @@ Mevcut kod yapısı ve testler bozulmadan yalnızca minimum ekleme/düzeltme yap
 4. 3 terminalde başlat:
    - Backend: `backend\.venv\Scripts\python.exe -m uvicorn backend.main:app --reload`
    - Frontend: `npm run dev` (`http://localhost:5173` adresinden aç)
-   - Scraper köprüsü (isteğe bağlı): `backend\.venv\Scripts\python.exe -m scraper.run_sync --demo`
+   - Scraper köprüsü (isteğe bağlı): `backend\.venv\Scripts\python.exe -m scraper.run_sync` (önizleme) veya `--apply` (DB'ye yaz + TCP bildir)
 
 **Mock Modu (MySQL olmadan):**
 - `backend/.env` içinde `REPOSITORY_MODE=mock` ve `MOCK_PASSWORD=DemoPass123!` bırak -> Backend ve Frontend hemen çalışır.
