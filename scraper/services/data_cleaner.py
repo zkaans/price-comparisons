@@ -63,10 +63,17 @@ class DataCleaner:
     def detect_condition(name: str, store: str) -> str:
 
         text = f"{name} {store}".casefold()
-        text = text.replace("\u0307", "")
+        text = text.replace("ı", "i")
+
+        text = unicodedata.normalize("NFKD", text)
+
+        text = "".join(
+            char for char in text
+            if not unicodedata.combining(char)
+        )
 
         refurbished_keywords = [
-            "yenilenmiş",
+            "yenilenmis",
             "refurbished",
             "bgrade",
             "a kalite",
@@ -77,8 +84,10 @@ class DataCleaner:
         used_keywords = [
             "ikinci el",
             "2. el",
+            "2.el",
             "second hand",
-            "used"
+            "used",
+            "kullanilmis"
         ]
 
         if any(word in text for word in refurbished_keywords):
@@ -87,10 +96,7 @@ class DataCleaner:
         if any(word in text for word in used_keywords):
             return "used"
 
-        if re.search(r"\b(sıfır|sifir|brand new)\b", text):
-            return "new"
-
-        return "unknown"
+        return "new"
 
 
     @staticmethod

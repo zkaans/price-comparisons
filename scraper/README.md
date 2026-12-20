@@ -420,3 +420,35 @@ Advanced Python Programming course at Yeditepe University.
 It demonstrates Python programming, concurrent data
 collection, product matching and price analysis
 within a collaborative software development project.
+
+## 14. Database and Backend Integration
+
+The scraper module integrates with the MySQL database and FastAPI backend using the team's existing repository functions.
+
+### Usage
+
+Preview catalog search results:
+
+`python -m scraper.run_sync`
+
+Synchronize matched listings with the database:
+
+`python -m scraper.run_sync --apply`
+
+Synchronize a specific catalog product:
+
+`python -m scraper.run_sync --product-id 2 --apply`
+
+MySQL connection settings and TCP_SHARED_SECRET must be configured locally. The backend TCP server must be running for price-change notifications.
+
+### Integration Test Results
+
+- Catalog records successfully retrieved from MySQL.
+- Listing insertion successfully tested.
+- Existing listing price successfully updated from 52,000 TRY to 51,000 TRY using simulated test data.
+- TCP price_updated event successfully accepted.
+- Backend worker successfully processed the event.
+
+### Limitations
+
+Only matching listings from registered stores are synchronized. Live API results may vary, and product condition and stock availability are not independently verified. The integration write and notification tests used simulated listing data.
