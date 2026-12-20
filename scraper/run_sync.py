@@ -1,121 +1,216 @@
-"""Sync scraped or demo listings into MySQL and notify Backend TCP port 9000."""
-
-import hashlib
+import argparse
+import socket
 import json
 import os
-import socket
-import sys
-import uuid
+import time
+
+from uuid import uuid4
 from datetime import datetime, timezone
+
+from hashlib import sha256
 from decimal import Decimal
-from pathlib import Path
-from urllib.parse import urlsplit
+from database.connection import get_connection
+from database.repository import get_products, upsert_listing
 
-try:
-    from dotenv import load_dotenv
-
-    root = Path(__file__).resolve().parents[1]
-    load_dotenv(root / ".env")
-    load_dotenv(root / "backend" / ".env")
-except ImportError:
-    pass
-
-from database.repository import get_or_create_store, get_products, upsert_listing
-from scraper.providers.demo_provider import DemoProvider
-from scraper.services.data_cleaner import DataCleaner
-from scraper.services.data_collector import DataCollector
+from scraper.services.query_builder import build_search_query
+from scraper.services.comparison_service import PriceComparisonService
 
 
-def build_query(product: dict) -> str:
-    parts = [product["name"]]
-    specs = product.get("specs") or {}
-    if specs.get("ram"):
-        parts.append(f"{specs['ram']} RAM")
-    if specs.get("ssd"):
-        parts.append(f"{specs['ssd']} SSD")
-    elif specs.get("storage"):
-        parts.append(str(specs["storage"]))
-    return " ".join(parts).strip()
+def get_store_ids():
 
+    with get_connection() as connection:
+        with connection.cursor() as cursor:
 
-def notify_backend(saved: dict) -> None:
-    secret = os.getenv("TCP_SHARED_SECRET", "")
-    if not secret:
-        return
-    host = os.getenv("TCP_HOST", "127.0.0.1")
-    port = int(os.getenv("TCP_PORT", "9000"))
-    frame = {
-        "secret": secret,
-        "event_id": str(uuid.uuid4()),
+            cursor.execute("SELECT id, name FROM stores")
+
+            return {
+                row["name"].strip().casefold(): row["id"]
+                for row in cursor.fetchall()
+            }
+
+def save_listing(product_id: int, store_id: int, offer: dict):
+
+    url = offer["url"]
+
+    external_id = sha256(
+        f"{product_id}|{url}".encode("utf-8")
+    ).hexdigest()
+
+    price = Decimal(str(offer["normalized_price"]))
+
+    result = upsert_listing(
+        store_id=store_id,
+        external_id=external_id,
+        url=url,
+        current_price=price,
+        in_stock=True,
+        product_id=product_id
+    )
+
+    return result
+
+def notify_price_change(result: dict):
+
+    old_price = result["old_price"]
+    new_price = result["new_price"]
+
+    if old_price is None or old_price == new_price:
+        return "no_change"
+
+    event = {
+        "event_id": str(uuid4()),
         "event": "price_updated",
-        "product_id": saved["product_id"],
-        "listing_id": saved["listing_id"],
-        "store_id": saved["store_id"],
-        "old_price": f"{saved['old_price']:.2f}",
-        "new_price": f"{saved['new_price']:.2f}",
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "product_id": result["product_id"],
+        "listing_id": result["listing_id"],
+        "store_id": result["store_id"],
+        "old_price": str(old_price),
+        "new_price": str(new_price),
+        "timestamp": datetime.now(timezone.utc).isoformat()
     }
-    try:
-        with socket.create_connection((host, port), timeout=4) as sock:
-            sock.sendall((json.dumps(frame) + "\n").encode("utf-8"))
-            reply = sock.recv(64).decode("utf-8").strip()
-            print(f"  TCP event ({saved['listing_id']}): {reply}")
-    except OSError as exc:
-        print(f"  TCP notify skipped: {exc}")
+
+    secret = os.getenv("TCP_SHARED_SECRET")
+
+    if not secret:
+        print("TCP secret not configured:", event["event_id"])
+        return "not_sent"
+
+    event["secret"] = secret
+
+    message = json.dumps(event).encode("utf-8")
+
+    if len(message) > 8192:
+        return "too_large"
+
+    port = int(os.getenv("TCP_PORT", "9000"))
+
+    for attempt in range(3):
+
+        try:
+            with socket.create_connection(
+                ("127.0.0.1", port),
+                timeout=4
+            ) as client:
+
+                client.sendall(message + b"\n")
+
+                with client.makefile("rb") as reader:
+                    response = reader.readline(64).decode().strip()
+
+            if response == "queued":
+                return response
+
+            if response not in ("busy", ""):
+                break
+
+        except OSError:
+            print("TCP connection failed:", attempt + 1)
+
+        time.sleep(1)
+
+    print("Notification failed:", event["event_id"])
+
+    return "failed"
 
 
-def main() -> None:
-    demo_mode = "--demo" in sys.argv
-    cleaner = DataCleaner()
-    service = None
-    if not demo_mode:
-        from scraper.services.comparison_service import PriceComparisonService
+def main():
 
-        service = PriceComparisonService()
+    parser = argparse.ArgumentParser()
 
-    for prod in get_products():
-        query = build_query(prod)
-        if demo_mode:
-            collector = DataCollector(
-                [
-                    DemoProvider("Teknosa", "57.999,00 TL", 0.05),
-                    DemoProvider("Amazon", "46.999,00 TL", 0.05),
-                ]
-            )
-            matched = [
-                {
-                    "name": p.name,
-                    "store": p.store,
-                    "url": p.url,
-                    "normalized_price": p.normalized_price,
-                }
-                for p in cleaner.clean_products(collector.collect_parallel(query))
-            ]
-        else:
-            report = service.search(query)
-            matched = [
-                item["product"]
-                for item in report.get("matching_results", {}).get("matched", [])
-            ]
+    parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--product-id", type=int)
 
-        print(f"[{prod['id']}] {query} -> {len(matched)} matched")
-        for item in matched:
-            store_name = item["store"]
-            url = item.get("url") or f"https://example.com/product/{prod['id']}"
-            parsed = urlsplit(url)
-            base_url = f"{parsed.scheme}://{parsed.netloc}" if parsed.netloc else "https://example.com"
-            store_id = get_or_create_store(store_name, base_url)
-            external_id = hashlib.sha256(f"{store_name}:{url or prod['id']}".encode()).hexdigest()[:24]
-            saved = upsert_listing(
-                store_id=store_id,
-                external_id=external_id,
-                url=url,
-                current_price=Decimal(str(item["normalized_price"])),
-                in_stock=True,
-                product_id=prod["id"],
-            )
-            if saved["old_price"] is not None and saved["new_price"] != saved["old_price"]:
-                notify_backend(saved)
+    args = parser.parse_args()
+
+    products = get_products()
+    store_ids = get_store_ids()
+
+    print("Catalog Products:", len(products))
+    print("Registered Stores:", len(store_ids))
+    print("Store Mapping:", store_ids)
+
+    if not products:
+        print("No products found.")
+        return
+
+    service = PriceComparisonService()
+
+    for product in products:
+
+        if args.product_id is not None:
+            if product["id"] != args.product_id:
+                continue
+
+        if "galaxy tab" in product["name"].casefold():
+            print("Skipped unsupported product:", product["name"])
+            continue
+
+        query = build_search_query(product)
+
+        print("\nProduct ID:", product["id"])
+        print("Search Query:", query)
+
+        result = service.search(query)
+
+        print("Search Status:", result["status"])
+        print("Matching Summary:", result.get("summary"))
+
+        if result["status"] != "success":
+
+            for category, items in result.get("matching_results", {}).items():
+
+                for item in items:
+                    print(category, "|",
+                          item["product"]["name"], "|",
+                          item["reason"])
+
+            continue
+
+        offers = result["price_analysis"]["ranked_products"]
+
+        valid_count = 0
+
+        for offer in offers:
+
+            store_name = offer["store"].strip().casefold()
+
+            if store_name == "amazon.com.tr":
+                store_name = "amazon"
+
+            store_id = store_ids.get(store_name)
+
+            if store_id is None:
+                print("Skipped Store:", offer["store"])
+                print("Reason: Store not registered in database")
+                continue
+
+            if not offer.get("url"):
+                print("Skipped Product:", offer["name"])
+                print("Reason: Missing URL")
+                continue
+
+            valid_count += 1
+
+            print("\n--- LISTING PREVIEW ---")
+            print("Product ID:", product["id"])
+            print("Store ID:", store_id)
+            print("Store:", offer["store"])
+            print("Price:", offer["normalized_price"])
+            print("URL:", offer["url"])
+            if args.apply:
+                saved = save_listing(
+                    product["id"],
+                    store_id,
+                    offer
+                )
+
+                print("Database Result:", saved)
+
+                notification = notify_price_change(saved)
+
+                print("TCP Response:", notification)
+
+        print("\nValid Listings:", valid_count)
+
 
 
 if __name__ == "__main__":
