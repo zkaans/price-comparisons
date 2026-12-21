@@ -43,3 +43,6 @@ server/
 !.env.example
 !backend/.env.example
 !scraper/.env.example
+
+# Graphify local output
+graphify-out/

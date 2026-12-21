@@ -8,11 +8,11 @@ Sistemin merkezi iş mantığı, kimlik doğrulama (Argon2id + HS256 JWT), REST 
 ## 2. Dosya ve Kod Akışı
 - **`backend/main.py`:** ASGI giriş noktası (`create_app`, `lifespan`). Başlangıçta `REPOSITORY_MODE` değerine göre `MockRepository` veya `RealRepositoryAdapter` yükler, servisleri başlatır, `AlertWorker` thread'lerini ve `TCPServer` dinleyicisini ayağa kaldırır.
 - **`backend/config.py` & `backend/schemas.py`:** `backend/.env` dosyasını doğrulayan `Settings` sınıfı ve tüm HTTP/TCP/WS giriş-çıkışlarını denetleyen katı Pydantic v2 modelleri (`Money`, `Product`, `Detail`, `Comparison`, `Order`, `Alert`, `Event`, `Notification`).
-- **`backend/routers/catalog.py` & `private.py`:** Herkese açık katalog uç noktaları (`/categories`, `/products`, `/products/{id}`, `/products/{id}/prices`, `/products/{id}/history`) ve JWT korumalı özel uç noktalar (`/auth/*`, `/orders/*`, `/alerts/*`).
-- **`backend/services/` (`accounts.py`, `catalog.py`, `orders.py`, `alerts.py`):** `ServiceMeta` metaclass'ı ile otomatik kayıt olan servis katmanı; şifre hashleme, arama/filtreleme, sipariş durum makinesi (`TRANSITIONS`), CSV dışa aktarma ve alarm tetikleme mantığını yürütür.
+- **`backend/routers/catalog.py` & `private.py` & `main.py`:** Herkese açık katalog ve canlı arama uç noktaları (`/categories`, `/products`, `/products/{id}`, `/products/{id}/prices`, `/products/{id}/history`, `/live-search`) ve JWT korumalı özel/admin uç noktalar (`/auth/*`, `PATCH /auth/me`, `POST /products/import-live`, `/orders/*`, `/alerts/*`, `PATCH /admin/listings/{listing_id}`).
+- **`backend/services/` (`accounts.py`, `catalog.py`, `orders.py`, `alerts.py`):** `ServiceMeta` metaclass'ı ile otomatik kayıt olan servis katmanı; şifre hashleme, profil güncelleme, arama/filtreleme, canlı ürün içe aktarma, sipariş durum makinesi (`TRANSITIONS`), CSV dışa aktarma ve alarm tetikleme mantığını yürütür.
 - **`backend/algorithms/prices.py`:** Teklifleri normalize eder (`available = is_active and in_stock and price > 0`), `heapq.nsmallest` ile en ucuz `K` mağazayı ve en ucuz ilana göre yüzdelik farkı (`difference_pct`) hesaplar.
-- **`backend/repositories/interfaces.py` & `adapter.py`:** 17 fonksiyonluk `Repository(Protocol)` sözleşmesi. `RealRepositoryAdapter`, `database.repository` modülünü dinamik import eder, parametre sayılarını doğrular ve Python hatalarını HTTP hatalarına (`KeyError->404`, `ValueError->409`, `ConnectionError->503`) çevirir.
-- **`backend/sockets/` (`tcp.py`, `workers.py`, `hub.py`):** `TCPServer` port `9000`'den satır bazlı (`\n`) JSON fiyat olaylarını alıp `Queue(maxsize=512)` kuyruğuna koyar; `AlertWorker` kuyruktan okuyup `repo.claim_matching_alerts(product_id)` çağırır ve `WebSocketManager` (`/ws/alerts`) üzerinden ilgili kullanıcıya canlı JSON bildirimi gönderir.
+- **`backend/repositories/interfaces.py` & `adapter.py`:** 20 fonksiyonluk `Repository(Protocol)` sözleşmesi. `RealRepositoryAdapter`, `database.repository` modülünü dinamik import eder, parametre sayılarını doğrular ve Python hatalarını HTTP hatalarına (`KeyError->404`, `ValueError->409`, `ConnectionError->503`) çevirir.
+- **`backend/sockets/` (`tcp.py`, `workers.py`, `hub.py`) & `demo_client.py`:** `TCPServer` port `9000`'den satır bazlı (`\n`) JSON fiyat olaylarını alıp `Queue(maxsize=512)` kuyruğuna koyar; `AlertWorker` kuyruktan okuyup `repo.claim_matching_alerts(product_id)` çağırır ve `WebSocketManager` (`/ws/alerts`) üzerinden ilgili kullanıcıya canlı JSON bildirimi gönderir. `backend/demo_client.py` hem `mock` hem `mysql` modda fiyat güncellemesi yapıp TCP portuna event göndererek bu zinciri canlı test eder.
 
 **Çalışma Sırası:**
 1. **HTTP Akışı:** `Router -> Depends(get_current_user) -> Service -> RealRepositoryAdapter -> database.repository -> Pydantic Schema -> JSON Response`.
@@ -52,16 +52,12 @@ class Notification(BaseModel):
 
 ---
 
-## 4. Diğer Modüllerle Entegrasyon (Mevcut vs. Olması Gereken)
+## 4. Diğer Modüllerle Entegrasyon
 
 ### Mevcut Durum
-- **Modül 3 (Database) bağlantısı kodda hazır:** `REPOSITORY_MODE=mysql` yapıldığında `RealRepositoryAdapter` doğrudan `database.repository` içindeki 17 fonksiyonu bağlar (ancak varsayılan mod `"mock"`).
-- **Modül 1 (Frontend) ve Modül 4 (Scraper) henüz bağlanmadı:** `backend/client.ts` ve `TCPServer` hazır bekliyor fakat `src/` ve `scraper/` bu uçları çağırmıyor.
-
-### Olması Gereken Bağlantı
-- **Modül 3'ten (Database) veri alma/yazma:** `backend/.env` içinde `REPOSITORY_MODE=mysql` aktif edilmeli ve `database.repository` fonksiyonları (`get_products`, `create_order`, `claim_matching_alerts` vb.) üzerinden MySQL 8 ile çalışmalıdır.
-- **Modül 1'e (Frontend) servis verme:** `ALLOWED_ORIGINS=["http://localhost:5173"]` tanımlanmalı; Frontend `backend/client.ts` fonksiyonlarıyla REST ve `/ws/alerts` uçlarına bağlanmalıdır.
-- **Modül 4'ten (Scraper) olay alma:** Scraper DB güncellemesini bitirdikten sonra `127.0.0.1:9000` portuna aşağıdaki tek satırlık JSON çerçevesini göndermelidir:
+- **Modül 3 (Database) ile tam bağlı:** `REPOSITORY_MODE=mysql` yapıldığında `RealRepositoryAdapter` doğrudan `database.repository` içindeki 20 sözleşme fonksiyonunu bağlar.
+- **Modül 1 (Frontend) ile tam bağlı:** `src/client.ts` tüm aktif REST ve `/ws/alerts` uçlarına bağlıdır (`backend/client.ts` kopyası temizlendi).
+- **Modül 4 (Scraper) ile çift yönlü bağlı:** `GET /live-search` doğrudan `PriceComparisonService` çağırır; `scraper/run_sync.py --apply` ise DB'ye yazıp `127.0.0.1:9000` TCP portuna `price_updated` olayı yollar.
 
 ```json
 {"secret":"<32+_KARAKTER_TCP_SHARED_SECRET>","event_id":"evt-101","event":"price_updated","product_id":1,"listing_id":3,"store_id":2,"old_price":"64999.00","new_price":"59999.00","timestamp":"2026-12-18T15:30:00+00:00"}
@@ -69,9 +65,7 @@ class Notification(BaseModel):
 
 ---
 
-## 5. Entegrasyon Riskleri / Uyuşmazlıklar
-1. **Eksik `backend/.env.example` Nedeniyle `setup_local.py` Çökmesi:** `backend/setup_local.py`, `backend/.env.example` dosyasını okumaya çalışıyor ancak repoda bu dosya yok (sadece kök dizinde DB için `.env.example` var). `backend/.env` elle oluşturulmazsa `Settings()` zorunlu `jwt_secret_key` ve `allowed_origins` alanları yüzünden başlangıçta hata verir.
-2. **Paket Ortamı Uyuşmazlığı (`pymysql` Eksikliği):** `backend/requirements.txt` içinde `pymysql` ve `cryptography` yer almıyor (bunlar `database/requirements.txt` içinde). Backend sanal ortamına (`backend/.venv`) her iki `requirements.txt` birlikte kurulmazsa `REPOSITORY_MODE=mysql` modunda `ModuleNotFoundError: No module named 'pymysql'` oluşur.
-3. **`ProductService.search()` N+1 Sorgu Darboğazı:** `services/catalog.py` içindeki arama metodu SQL filtrelemesi yapmak yerine `repo.get_products()` ile tüm tabloyu çekip eşleşen **her ürün için ayrı ayrı** `repo.get_product_prices(pid)` çağırıyor. `database/connection.py` havuz (pool) kullanmadığı için 100 ürünlük listede tek arama isteği 101 ayrı MySQL TCP bağlantısı açıp kapatır.
-4. **Yeni İlanlarda `old_price: None` TCP Şema Çakışması:** `database.repository.upsert_listing()` veritabanına **ilk kez** eklenen bir ilanda `old_price: None` döndürür. Oysa `backend/schemas.py` içindeki `Event.old_price` alanı `Money` (`gt=0`, `None` kabul etmez) tipindedir. Scraper sadece fiyat değiştiğinde (`old_price is not None and new_price != old_price`) TCP olayı göndermelidir; aksi halde TCP sunucusu `b"invalid\n"` döndürür.
-5. **Mimari Uyumsuzluk (Scraper Servis vs. Arka Plan İşçisi):** Backend, Scraper'ı DB'ye yazıp TCP'den olay atan bağımsız bir süreç olarak tasarlamış; ancak Modül 4 (`PriceComparisonService`) Backend'in doğrudan Python içinde çağıracağı bellek-içi bir arama servisi gibi yazılmış.
+## 5. Kalan Sınırlar / Bilinen Notlar
+1. **`ProductService.search()` N+1 Sorgu Yapısı:** `services/catalog.py` içindeki arama metodu `repo.get_products()` ile ürünleri çekip eşleşen her ürün için ayrı `repo.get_product_prices(pid)` çağırır. Küçük/orta öğrenci kataloğunda sorun çıkarmaz; yüksek hacimde SQL tarafına taşınabilir.
+2. **Yeni İlanlarda `old_price: None` Kuralı:** `Event.old_price` alanı `Money` (`gt > 0`) zorunlu tutar; `scraper/run_sync.py` yalnızca fiyat değiştiğinde (`old_price is not None and old_price != new_price`) TCP olayı yollar.
+3. **Vercel Serverless Kısıtları:** `api/index.py` Vercel'de `ENABLE_TCP_SERVER=false`, `workers=[]` ve varsayılan `REPOSITORY_MODE=mock` ile çalışır; TCP/WebSocket canlı alarm akışı yalnızca yerel sunucuda aktiftir.

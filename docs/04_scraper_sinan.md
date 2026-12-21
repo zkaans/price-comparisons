@@ -11,7 +11,7 @@ Dış kaynaklardan (SerpApi Google Shopping API ve eğitim amaçlı Books to Scr
 - **`scraper/services/data_collector.py`:** `DataCollector`, verilen provider listesini sıralı (`collect_sequential`) veya `ThreadPoolExecutor(max_workers=4)` ile paralel (`collect_parallel`) çalıştırıp sonuçları birleştirir.
 - **`scraper/services/data_cleaner.py`:** `DataCleaner`, mağaza isimlerini eşler (`STORE_MAPPING`), Türkçe fiyatları `Decimal`'a çevirir (`normalize_price`), NFKD normalizasyonuyla ürün durumunu (`new`, `used`, `refurbished`; varsayılan `new`) ve ilan tipini (`product`, `accessory`, `rental`) tespit eder.
 - **`scraper/services/query_builder.py`:** `build_search_query(product)` veritabanındaki `products.specs` JSON alanından (`ram`, `ssd`/`storage`, `edition`) arama sorgusu üretir.
-- **`scraper/run_sync.py`:** Veritabanı ve Backend TCP entegrasyon köprüsü (`--apply`, `--product-id`). Kayıtlı mağazaları okur, eşleşen ilanları `upsert_listing` ile yazar, fiyat değiştiyse `127.0.0.1:9000` TCP portuna `price_updated` olayı yollar.
+- **`scraper/run_sync.py`:** Veritabanı ve Backend TCP entegrasyon köprüsü (`--apply`, `--product-id`, `--interval <saniye>`). Kayıtlı mağazaları okur (yeni mağazaları `get_or_create_store` ile ekler), eşleşen ilanları sabit `sync-{product_id}-{store_id}` kimliğiyle `upsert_listing` üzerinden yazar, fiyat değiştiyse `127.0.0.1:9000` TCP portuna `price_updated` olayı yollar.
 - **`scraper/services/product_matcher.py` & `advanced_matcher.py`:** `AdvancedProductMatcher`, `0.70 * token_score + 0.30 * SequenceMatcher` benzerlik skorunu regex tabanlı donanım doğrulamasıyla (iPhone/Galaxy depolama, RTX VRAM, MacBook çip+RAM+SSD, PlayStation sürüm+depolama) birleştirerek ilanları `matched`, `rejected`, `uncertain`, `separate` olarak 4 gruba ayırır.
 - **`scraper/services/price_analyzer.py` & `history_analyzer.py`:** `PriceAnalyzer` mükerrer ilanları silip min/max/ortalama/medyan fiyat ve tasarruf yüzdesini hesaplar; `HistoryAnalyzer` `pandas` ile hareketli ortalama (`rolling mean`) ve fiyat trendini (`increasing`, `decreasing`, `stable`) çıkarır.
 - **`scraper/services/comparison_service.py`:** Tüm boru hattını birleştiren ana cephe (`PriceComparisonService`).
@@ -54,22 +54,20 @@ class Product:
 
 ---
 
-## 4. Diğer Modüllerle Entegrasyon (Mevcut vs. Olması Gereken)
+## 4. Diğer Modüllerle Entegrasyon
 
 ### Mevcut Durum
 - **MySQL ve Backend TCP entegrasyonu tamamlandı (`scraper/run_sync.py`).**
+  - Kök `.env`, `backend/.env` ve `scraper/.env` dosyalarını otomatik yükler (`override=False`).
   - `database.repository.get_products()` ile katalog ürünlerini okur, `build_search_query()` ile `specs` bilgisini sorguya ekler (`Galaxy Tab` desteklenmediği için atlanır).
-  - `stores` tablosundaki kayıtlı mağazalarla eşleşen ilanları `database.repository.upsert_listing(...)` ile yazar (`external_id = sha256(f"{product_id}|{url}")`).
+  - Mağaza eşleşmesinde eksik mağazaları `--apply` modunda `database.repository.get_or_create_store()` ile otomatik oluşturur ve ilanları sabit `external_id = f"sync-{product_id}-{store_id}"` anahtarıyla `upsert_listing(...)` üzerinden yazar (URL değişse de `old_price` korunur).
   - Fiyat değiştiyse (`old_price is not None and old_price != new_price`), `TCP_SHARED_SECRET` ile `127.0.0.1:9000` portuna `\n` sonlandırmalı `price_updated` JSON olayı yollar (`busy` yanıtında 3 deneme, 8192 byte sınırı).
-  - Önizleme: `python -m scraper.run_sync` | DB'ye yazma: `python -m scraper.run_sync --apply` | Tek ürün: `python -m scraper.run_sync --product-id 2 --apply`.
-
-### Olması Gereken Bağlantı
-- Mevcut `run_sync.py` akışı Database ve Backend ile doğrudan uyumludur. İsteğe bağlı olarak zamanlanmış çalışma (cron / task scheduler) ve kayıtlı olmayan yeni mağazalar için `database.repository.get_or_create_store()` kullanımı eklenebilir.
+  - Önizleme: `python -m scraper.run_sync` | Tek sefer yazma: `python -m scraper.run_sync --apply` | Tek ürün: `python -m scraper.run_sync --product-id 2 --apply` | Periyodik döngü: `python -m scraper.run_sync --apply --interval 300`.
+- **Backend Canlı Arama Entegrasyonu:** `GET /live-search?q=...` doğrudan `PriceComparisonService().search(q)` çağırır ve kullanıcı seçtiği ilanı `POST /products/import-live` ile kataloğa ekleyebilir.
 
 ---
 
-## 5. Entegrasyon Riskleri / Uyuşmazlıklar
-1. **Kayıtlı Olmayan Mağazalar Atlanıyor:** `run_sync.py` yalnızca MySQL `stores` tablosunda zaten bulunan mağazaları (`SELECT id, name FROM stores`) kaydeder; yeni mağazalar `Skipped Store` olarak atlanır (`database.repository.get_or_create_store()` çağrılmıyor).
-2. **`ScrapingProvider` (`Books to Scrape`) ile `DataCleaner` Fiyat Formatı Çakışması:** `ScrapingProvider` fiyatları `"£51.77"` (`GBP`, nokta ondalık ayraçlı) olarak çekiyor; fakat `DataCleaner.normalize_price()` sadece `₺`/`TL` temizliyor ve yalnızca Türkçe binlik-nokta/ondalık-virgül regex'ini kabul ediyor (`data_cleaner.py:27-35`). Bu yüzden `clean_products()`, `ScrapingProvider`'dan gelen ürünlerin tamamını `None` sayıp siliyor.
-3. **Desteklenmeyen Model Aileleri:** `AdvancedProductMatcher` yalnızca 5 ürün ailesini (iPhone, Galaxy S/A, RTX, MacBook Air/Pro, PlayStation 4/5) destekler. `Galaxy Tab` gibi katalog ürünleri `run_sync.py` içinde atlanır, diğer modeller `uncertain` grubuna düşer.
-4. **`Decimal -> float` Serileştirme Kaybı ve Mimari Tekrar:** `PriceComparisonService.serialize()` tüm `Decimal` fiyatları `float`'a dönüştürüyor; `run_sync.py` bunu `Decimal(str(...))` ile geri çevirir. Ayrıca `PriceAnalyzer` ve `HistoryAnalyzer` (`pandas` bağımlılığı, `analyze_history()` içinde lazy-load), Backend'deki `algorithms/prices.py` ve `/products/{id}/history` ile kısmen aynı işi tekrar ediyor.
+## 5. Kalan Sınırlar / Bilinen Notlar
+1. **`ScrapingProvider` (`Books to Scrape`) ile `DataCleaner` Fiyat Formatı Çakışması:** `ScrapingProvider` fiyatları `"£51.77"` (`GBP`, nokta ondalık ayraçlı) olarak çekiyor; `DataCleaner.normalize_price()` ise Türkçe `₺`/`TL` formatını kabul eder (`ScrapingProvider` ders gereksinimi/HTML parsing kanıtı olarak tutulur).
+2. **Desteklenmeyen Model Aileleri:** `AdvancedProductMatcher` yalnızca 5 ürün ailesini (iPhone, Galaxy S/A, RTX, MacBook Air/Pro, PlayStation 4/5) destekler. `Galaxy Tab` gibi katalog ürünleri `run_sync.py` içinde atlanır, diğer modeller `uncertain` grubuna düşer.
+3. **`Decimal -> float` Serileştirme ve Mimari Tekrar:** `PriceComparisonService.serialize()` `Decimal` fiyatları JSON için `float`'a dönüştürür; `run_sync.py` bunu `Decimal(str(...))` ile geri çevirir. `HistoryAnalyzer` (`pandas`) `analyze_history()` içinde lazy-load edilir.

@@ -1,29 +1,29 @@
 # 01 — Frontend Modülü (Berat — React 19 + TypeScript + Vite)
 
 ## 1. Modülün Amacı ve Sorumluluğu
-Kullanıcının etkileşime girdiği açılış sayfası (Landing), giriş/kayıt ekranı ve kullanıcı panelini (ürün arama, mağaza fiyat karşılaştırma, 30 günlük fiyat geçmişi, fiyat alarmı, sipariş/CSV dışa aktarma ve canlı WebSocket bildirimleri) sunar. Kök dizindeki `src/` altında React 19 + TypeScript SPA olarak çalışır. `src/client.ts` üzerinden Modül 2 (FastAPI Backend) ile doğrudan HTTP ve WebSocket bağlantısı kurar.
+Kullanıcının etkileşime girdiği açılış sayfası (Landing), giriş/kayıt ekranı ve kullanıcı panelini (ürün arama, canlı Google Shopping/SerpApi araması ve kataloğa ekleme, mağaza fiyat karşılaştırma, 30 günlük fiyat geçmişi, fiyat alarmı, profil düzenleme, admin fiyat güncelleme ve canlı WebSocket bildirimleri) sunar. Kök dizindeki `src/` altında React 19 + TypeScript SPA olarak çalışır. `src/client.ts` üzerinden Modül 2 (FastAPI Backend) ile doğrudan HTTP ve WebSocket bağlantısı kurar.
 
 ---
 
 ## 2. Dosya ve Kod Akışı
 - **`index.html` & `src/main.tsx`:** Uygulama giriş noktası; `#root` elemanına `<App />` bileşenini bağlar.
-- **`src/client.ts`:** Backend (`http://127.0.0.1:8000` veya `VITE_API_BASE_URL`) için `fetch` ve `WebSocket` istemcisi. Bellek içi `token` değişkeniyle `Bearer` JWT taşır; auth, katalog, karşılaştırma, geçmiş, sipariş, CSV indirme (`download`), alarm CRUD ve `/ws/alerts` (`listen`) fonksiyonlarını dışa aktarır.
-- **`src/App.tsx`:** Açılış ekranı ve `showAuth` / `showDashboard` state bayraklarıyla ekran geçiş yöneticisi (Landing sayfasındaki arama kutusu ve kategoriler hâlâ yerel/statik).
-- **`src/Auth.tsx`:** `apiRegister(email, password)` ve `apiLogin(email, password)` çağrılarını yapar; en az 10 karakter şifre doğrulaması uygular, başarılı girişte `onLogin()` ile panele geçer.
-- **`src/Dashboard.tsx`:** Ana kullanıcı paneli. Açılışta `apiCategories`, `apiOrders`, `apiAlerts`, `me` çağrılarını yapar ve `listen()` ile WebSocket'e bağlanır. Arama/kategori/sıralama değişimlerinde `apiSearch` çalıştırır; ürün detayında `apiDetail` + `apiHistory`, karşılaştırmada `apiCompare`, siparişte `apiCheckout` (`listing_id` ile) ve alarmda `apiCreateAlert` / `apiRemoveAlert` kullanır.
+- **`src/client.ts`:** Backend (`http://127.0.0.1:8000`, `VITE_API_BASE_URL` veya Vercel prod'da `/api`) için `fetch` ve `WebSocket` istemcisi. JWT token'ı `sessionStorage` (`pw_token`) ile korur; auth, profil güncelleme (`updateMe`), katalog/canlı arama (`liveSearch`, `importLiveProduct`), karşılaştırma, geçmiş, alarm CRUD, admin fiyat güncelleme (`updateListingPrice`) ve `/ws/alerts` (`listen`) fonksiyonlarını dışa aktarır.
+- **`src/App.tsx`:** Açılış ekranı ve `showAuth` / `showDashboard` ekran geçiş yöneticisi. Sayfa yenilendiğinde (`F5`) `hasToken()` + `me()` ile oturumu korur; `"Ücretsiz Kayıt Ol"` doğrudan kayıt sekmesini açar.
+- **`src/Auth.tsx`:** `apiRegister(email, password)` ve `apiLogin(email, password)` çağrılarını yapar; en az 10 karakter şifre doğrulaması ve satır içi hata/başarı bildirimi kullanır (native `alert()` kaldırıldı).
+- **`src/Dashboard.tsx`:** Ana kullanıcı paneli (`Genel Bakış`, `Ürün Arama`, `Fiyat Karşılaştırma`, `Takip Ettiğim Ürünler`, `Fiyat Alarmlarım`, `Hesap Ayarları`). Açılışta `/categories`, `/alerts`, `/auth/me`, `/products` çağrılarını yapar ve `listen()` ile WebSocket'e bağlanır. `Ürün Arama`da kategori + min/max fiyat filtresi ve **Canlı Mağaza Ara** (tekil `+ Takip Et` veya toplu `+ Tümünü Kataloğa Ekle`) sunar. `admin` rolüyle girildiğinde ürün detayında mağaza fiyatını güncelleyip canlı alarm tetikleyebilen kontrol görünür.
 
 **Çalışma Sırası:**
-1. `App.tsx` -> "Giriş Yap / Kayıt Ol" -> `Auth.tsx` -> `POST /auth/login` (JWT `src/client.ts` belleğine yazılır) -> `Dashboard.tsx`.
-2. `Dashboard.tsx` açılır -> `/categories`, `/products`, `/orders`, `/alerts`, `/auth/me` çekilir ve `ws://.../ws/alerts` oturumu açılır.
-3. Kullanıcı ürün kartına tıklar -> `openProduct()` paralel olarak `GET /products/{id}` (mağaza ilanları) ve `GET /products/{id}/history?days=30` yükler -> kullanıcı buradan en uygun stoklu ilanla `POST /orders` veya hedef fiyatla `POST /alerts` oluşturabilir.
+1. `App.tsx` -> "Giriş Yap / Kayıt Ol" -> `Auth.tsx` -> `POST /auth/login` (JWT `sessionStorage`'a yazılır) -> `Dashboard.tsx`.
+2. `Dashboard.tsx` açılır -> `/categories`, `/products`, `/alerts`, `/auth/me` çekilir ve `ws://.../ws/alerts` oturumu açılır.
+3. Kullanıcı ürün kartına tıklar -> `openProduct()` paralel olarak `GET /products/{id}` (mağaza ilanları + `difference_pct` fark rozetleri) ve `GET /products/{id}/history?days=30` yükler -> buradan hedef fiyatla `POST /alerts` oluşturabilir (admin ise mağaza fiyatını `PATCH /admin/listings/{id}` ile güncelleyebilir).
 
 ---
 
 ## 3. Girdi / Çıktı (I/O) ve Veri Yapıları
 - **Girdi:**
-  1. Backend REST JSON yanıtları (`Page`, `Detail`, `Comparison`, `Point[]`, `Order[]`, `Alert[]`, `Category[]`, `User`) ve WebSocket JSON bildirimleri.
-  2. Kullanıcı form girdileri ve yalnızca yerel tercihler için `localStorage` (`followedProducts`, `compareProducts`, `userProfile`).
-- **Çıktı:** Backend'e giden JSON HTTP istekleri (`Authorization: Bearer <jwt>`), WebSocket ilk frame'inde ham JWT string, `/orders/export` üzerinden indirilen `orders.csv` ve DOM render çıktısı.
+  1. Backend REST JSON yanıtları (`Page`, `Detail`, `Comparison`, `Point[]`, `Alert[]`, `Category[]`, `User`, canlı arama JSON'u) ve WebSocket JSON bildirimleri.
+  2. Kullanıcı form girdileri ve yerel listeler için `localStorage` (`followedProducts`, `compareProducts`) ile oturum için `sessionStorage` (`pw_token`).
+- **Çıktı:** Backend'e giden JSON HTTP istekleri (`Authorization: Bearer <jwt>`), WebSocket ilk frame'inde ham JWT string ve DOM render çıktısı.
 
 ```ts
 // src/Dashboard.tsx — Backend yanıtlarına uyarlanmış ana arayüzler
@@ -49,32 +49,17 @@ type PriceAlert = {
 
 ---
 
-## 4. Diğer Modüllerle Entegrasyon (Mevcut vs. Olması Gereken)
+## 4. Diğer Modüllerle Entegrasyon
 
 ### Mevcut Durum
-- **Modül 2 (Backend) ile bağlı:** `src/client.ts` üzerinden tüm temel akışlar (Kayıt/Giriş, Ürün Arama/Detay/Karşılaştırma/Geçmiş, Sipariş + CSV, Fiyat Alarmı ve WebSocket) FastAPI uç noktalarına bağlanmış durumda.
-- `followedProducts` (takip listesi) ve `userProfile` (telefon/bildirim tercihleri) Backend'de karşılığı olmadığı için `localStorage`'da tutuluyor.
-
-### Olması Gereken Bağlantı
-- Çalışma ortamında Backend (`http://127.0.0.1:8000`) ve Frontend (`http://localhost:5173`) eşzamanlı çalışmalı; `backend/.env` içinde `ALLOWED_ORIGINS=["http://localhost:5173"]` tanımlı olmalıdır.
-- WebSocket `listen()` bağlantısında el sıkışma mesajı (`type === 'ready'`) filtrelenip sadece gerçek fiyat alarmları (`type === 'price_alert'`) gösterilmelidir:
-
-```ts
-// src/Dashboard.tsx — Olması gereken WebSocket bildirim filtresi
-const socket = listen((data: any) => {
-  if (data?.type !== 'price_alert') return
-  setNotifications((prev) => [
-    `${data.product_name}: ${data.current_price} TL (Hedef: ${data.target_price} TL)`,
-    ...prev,
-  ])
-})
-```
+- **Modül 2 (Backend) ile tam bağlı:** Kayıt/Giriş, Profil Güncelleme (`PATCH /auth/me`), Ürün Arama/Detay/Karşılaştırma/Geçmiş, Canlı Mağaza Araması + Kataloğa Ekleme (`GET /live-search`, `POST /products/import-live`), Fiyat Alarmı CRUD, Admin Fiyat Güncelleme (`PATCH /admin/listings/{id}`) ve WebSocket (`/ws/alerts`) aktif çalışıyor.
+- `Siparişlerim` sekmesi fiyat karşılaştırma ürünü kapsamı dışında kaldığı için UI'dan kaldırıldı (Backend `/orders` ve CSV export ders isterleri için korunuyor).
+- `followedProducts` ve `compareProducts` listeleri `localStorage`'da tutulur; sayfa yenilendiğinde `comparisonData` API'den otomatik tekrar çekilir.
+- WebSocket `listen()` bağlantısında el sıkışma mesajı (`type === 'ready'`) filtrelenir; gerçek alarm geldiğinde `🔔 Canlı Bildirimler` banner'ı açılır, alarmlar ve ürün fiyatları otomatik yenilenir.
 
 ---
 
-## 5. Entegrasyon Riskleri / Uyuşmazlıklar
-1. **Ulaşılamayan `Fiyat Alarmlarım` Sayfası:** `Dashboard.tsx` (satır 953) içinde `activePage === 'Fiyat Alarmlarım'` görünümü ve `removeMyAlert()` fonksiyonu yazılmış; ancak yan menüdeki `menuItems` dizisine (`Dashboard.tsx:143-150`) `'Fiyat Alarmlarım'` öğesi eklenmediği için kullanıcı bu ekrana geçip alarmlarını listeleyemiyor veya silemiyor.
-2. **WebSocket `ready` Mesajının Sahte Bildirim Üretmesi:** Backend `/ws/alerts` bağlandığında el sıkışma olarak `{"type": "ready"}` gönderir. `Dashboard.tsx:257-262` bunu filtrelemediği için panel açılır açılmaz `"Yeni fiyat bildirimi geldi."` şeklinde sahte bildirim düşer.
-3. **Sayfa Yenilemede (`F5`) Oturum ve Karşılaştırma Verisi Kaybı:** `src/client.ts` JWT token'ı yalnızca bellekte (`let token = ''`) saklar; `F5` yapıldığında kullanıcı açılış ekranına düşer. Ayrıca `compareProducts` ID'leri `localStorage`'dan gelse de `comparisonData` yeniden açılışta API'den tekrar çekilmediği için mağaza fiyatları boş görünür.
-4. **Açılış Sayfası (`App.tsx`) Bağlantısızlığı ve Gereksiz Paketler:** `src/App.tsx` arama kutusu hâlâ `alert()` gösterir ve kategorileri sabittir. `package.json` içine eski yerel sunucu denemesinden kalan kullanılmayan `express` ve `cors` paketleri girmiştir; ayrıca grafik kütüphanesi (Chart.js) kurulmadığı için fiyat geçmişi liste olarak gösterilir.
-5. **WebSocket Origin Eşleşmesi:** Backend `WebSocketManager` `Origin` başlığını `ALLOWED_ORIGINS` ile birebir karşılaştırır; tarayıcı `http://127.0.0.1:5173` yerine `http://localhost:5173` ile açılmazsa WebSocket `1008` koduyla kapanır.
+## 5. Kalan Sınırlar / Bilinen Notlar
+1. **WebSocket Origin Eşleşmesi:** Yerelde tarayıcı adresi `backend/.env` içindeki `ALLOWED_ORIGINS` ile birebir eşleşmelidir (`http://localhost:5173` / `http://127.0.0.1:5173`); aksi halde WebSocket `1008` ile kapanır.
+2. **Vercel Serverless Kısıtı:** Vercel prod ortamında Python serverless kalıcı WebSocket desteklemediği için canlı `🔔` bildirimler yalnızca yerel ortamda çalışır.
+3. **Fiyat Geçmişi Görünümü:** Harici grafik kütüphanesi eklenmediği için 30 günlük fiyat geçmişi kronolojik liste olarak gösterilir.
