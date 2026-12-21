@@ -8,7 +8,7 @@
   min-height: 100vh;
   background: #ffffff;
   color: #182230;
-  font-family: Arial, sans-serif;
+  font-family: var(--sans);
 }
 
 /* NAVBAR */
