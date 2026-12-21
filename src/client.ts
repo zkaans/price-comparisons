@@ -1,7 +1,9 @@
 // Copy into the Vite source tree when wiring the existing components.
 const base = (import.meta.env.VITE_API_BASE_URL || (import.meta.env.PROD ? '/api' : 'http://127.0.0.1:8000')).replace(/\/$/, '')
-let token = ''
+let token = sessionStorage.getItem('pw_token') || ''
 let socket: WebSocket | undefined
+
+export const hasToken = () => Boolean(token)
 
 async function request(path: string, method = 'GET', body?: unknown, auth = false) {
   const headers = new Headers()
@@ -20,9 +22,10 @@ export const register = (email:string,password:string) => json('/auth/register',
 export async function login(email:string,password:string) {
   logout()
   token = (await json('/auth/login','POST',{email,password})).access_token
+  sessionStorage.setItem('pw_token', token)
   return me()
 }
-export function logout() { socket?.close(); token = '' }
+export function logout() { socket?.close(); token = ''; sessionStorage.removeItem('pw_token') }
 export const me = () => json('/auth/me','GET',undefined,true)
 export const updateMe = (full_name:string) => json('/auth/me','PATCH',{full_name},true)
 export const categories = () => json('/categories')

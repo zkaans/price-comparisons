@@ -14,12 +14,19 @@ function Auth({ initialMode = 'login', onBack, onLogin }: AuthProps) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
+  const [feedback, setFeedback] = useState<{ type: 'error' | 'success'; text: string } | null>(null)
+
+  const switchMode = (loginMode: boolean) => {
+    setIsLogin(loginMode)
+    setFeedback(null)
+  }
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
+    setFeedback(null)
 
     if (password.length < 10) {
-      alert('Şifre en az 10 karakter olmalıdır.')
+      setFeedback({ type: 'error', text: 'Şifre en az 10 karakter olmalıdır.' })
       return
     }
 
@@ -30,24 +37,19 @@ function Auth({ initialMode = 'login', onBack, onLogin }: AuthProps) {
     try {
       if (isLogin) {
         await apiLogin(normalizedEmail, password)
-
-        alert('Giriş başarılı!')
         onLogin()
       } else {
         await apiRegister(normalizedEmail, password)
-
-        alert('Kayıt başarılı! Şimdi giriş yapabilirsiniz.')
-
         setIsLogin(true)
         setEmail(normalizedEmail)
         setPassword('')
+        setFeedback({ type: 'success', text: 'Kayıt başarılı! Şimdi giriş yapabilirsiniz.' })
       }
     } catch (error) {
-      alert(
-        error instanceof Error
-          ? error.message
-          : 'Bir hata oluştu. Tekrar deneyin.'
-      )
+      setFeedback({
+        type: 'error',
+        text: error instanceof Error ? error.message : 'Bir hata oluştu. Tekrar deneyin.'
+      })
     } finally {
       setLoading(false)
     }
@@ -72,7 +74,7 @@ function Auth({ initialMode = 'login', onBack, onLogin }: AuthProps) {
           <div className="auth-tabs">
             <button
               className={isLogin ? 'selected' : ''}
-              onClick={() => setIsLogin(true)}
+              onClick={() => switchMode(true)}
               type="button"
             >
               Giriş Yap
@@ -80,7 +82,7 @@ function Auth({ initialMode = 'login', onBack, onLogin }: AuthProps) {
 
             <button
               className={!isLogin ? 'selected' : ''}
-              onClick={() => setIsLogin(false)}
+              onClick={() => switchMode(false)}
               type="button"
             >
               Kayıt Ol
@@ -98,6 +100,9 @@ function Auth({ initialMode = 'login', onBack, onLogin }: AuthProps) {
           </p>
 
           <form onSubmit={handleSubmit}>
+            {feedback && (
+              <p className={`auth-feedback ${feedback.type}`}>{feedback.text}</p>
+            )}
             <div className="auth-field">
               <label>E-posta Adresi</label>
               <input
@@ -140,7 +145,7 @@ function Auth({ initialMode = 'login', onBack, onLogin }: AuthProps) {
               : 'Zaten hesabın var mı?'}
 
             <button
-              onClick={() => setIsLogin(!isLogin)}
+              onClick={() => switchMode(!isLogin)}
               type="button"
             >
               {isLogin ? 'Kayıt Ol' : 'Giriş Yap'}

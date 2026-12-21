@@ -135,7 +135,8 @@ function Dashboard({ onLogout }: DashboardProps) {
   const [priceAlertCreated, setPriceAlertCreated] = useState(false)
 
   const [notifications, setNotifications] = useState<string[]>([])
-  const [message, setMessage] = useState('')
+  const [message, setMessage] = useState<{ text: string; isError?: boolean } | null>(null)
+  const showMessage = (text: string, isError = false) => setMessage({ text, isError })
 
   const [liveQuery, setLiveQuery] = useState('')
   const [liveResults, setLiveResults] = useState<LiveOfferItem[]>([])
@@ -158,7 +159,7 @@ function Dashboard({ onLogout }: DashboardProps) {
     { name: 'Ürün Arama', icon: '⌕' },
     { name: 'Fiyat Karşılaştırma', icon: '⇄' },
     { name: 'Takip Ettiğim Ürünler', icon: '♡' },
-    { name: 'Fiyat Alarmlarım', icon: '♧' },
+    { name: 'Fiyat Alarmlarım', icon: '🔔' },
     { name: 'Hesap Ayarları', icon: '⚙' }
   ]
 
@@ -187,6 +188,11 @@ function Dashboard({ onLogout }: DashboardProps) {
     listingId: item.cheapest?.listing_id ?? null
   })
 
+  const selectedCategoryId = useMemo(
+    () => categories.find((item) => item.name === selectedCategory)?.id ?? null,
+    [categories, selectedCategory]
+  )
+
   const loadProducts = async () => {
     setLoadingProducts(true)
     setProductError('')
@@ -206,9 +212,8 @@ function Dashboard({ onLogout }: DashboardProps) {
         page_size: '100'
       }
 
-      if (selectedCategory !== 'Tümü') {
-        const category = categories.find((item) => item.name === selectedCategory)
-        if (category) filters.category_id = String(category.id)
+      if (selectedCategoryId !== null) {
+        filters.category_id = String(selectedCategoryId)
       }
       if (minPrice.trim() !== '' && Number(minPrice) >= 0) {
         filters.min_price = minPrice.trim()
@@ -255,15 +260,11 @@ function Dashboard({ onLogout }: DashboardProps) {
         })
       })
       .catch(() => {})
-
-    apiSearch({ page: '1', page_size: '100', sort_by: 'id' })
-      .then((result) => setAllProducts(result.items.map(mapApiProduct)))
-      .catch(() => {})
   }, [])
 
   useEffect(() => {
     loadProducts()
-  }, [search, selectedCategory, sortOption, minPrice, maxPrice, categories])
+  }, [search, selectedCategoryId, sortOption, minPrice, maxPrice])
 
   useEffect(() => {
     localStorage.setItem('followedProducts', JSON.stringify(followedProducts))
@@ -352,7 +353,7 @@ function Dashboard({ onLogout }: DashboardProps) {
     }
 
     if (compareProducts.length >= 3) {
-      setMessage('En fazla 3 ürün karşılaştırabilirsin.')
+      showMessage('En fazla 3 ürün karşılaştırabilirsin.', true)
       return
     }
 
@@ -365,7 +366,7 @@ function Dashboard({ onLogout }: DashboardProps) {
         [id]: result.listings
       }))
     } catch {
-      setMessage('Fiyat karşılaştırması alınamadı.')
+      showMessage('Fiyat karşılaştırması alınamadı.', true)
     }
   }
 
@@ -384,7 +385,7 @@ function Dashboard({ onLogout }: DashboardProps) {
       setProductDetail(detailResult)
       setHistory(historyResult)
     } catch {
-      setMessage('Ürün detayları yüklenemedi.')
+      showMessage('Ürün detayları yüklenemedi.', true)
     } finally {
       setLoadingDetail(false)
     }
@@ -402,9 +403,9 @@ function Dashboard({ onLogout }: DashboardProps) {
       setAlerts((previous) => [...previous, result])
       setPriceAlertCreated(true)
       setTargetPrice('')
-      setMessage('Fiyat alarmı oluşturuldu.')
+      showMessage('Fiyat alarmı oluşturuldu.')
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Alarm oluşturulamadı.')
+      showMessage(error instanceof Error ? error.message : 'Alarm oluşturulamadı.', true)
     }
   }
 
@@ -413,14 +414,14 @@ function Dashboard({ onLogout }: DashboardProps) {
       await apiRemoveAlert(id)
       setAlerts((previous) => previous.filter((alert) => alert.id !== id))
     } catch {
-      setMessage('Alarm silinemedi.')
+      showMessage('Alarm silinemedi.', true)
     }
   }
 
   const handleLiveSearch = async () => {
     const q = search.trim()
     if (q.length < 2) {
-      setMessage('Canlı arama için en az 2 karakter gir (örn: iPhone 16 128 GB).')
+      showMessage('Canlı arama için en az 2 karakter gir (örn: iPhone 16 128 GB).', true)
       return
     }
     setLiveLoading(true)
@@ -462,13 +463,14 @@ function Dashboard({ onLogout }: DashboardProps) {
     }
   }
 
-  const handleImportLive = async () => {
-    const validOffers = liveResults
+  const handleImportLive = async (singleItem?: LiveOfferItem) => {
+    const sourceItems = singleItem ? [singleItem] : liveResults
+    const validOffers = sourceItems
       .filter((item) => item.url && item.url.startsWith('http') && item.normalized_price > 0)
       .slice(0, 15)
 
     if (validOffers.length === 0) {
-      setMessage('Kataloğa eklenecek geçerli mağaza bağlantısı bulunamadı.')
+      showMessage('Kataloğa eklenecek geçerli mağaza bağlantısı bulunamadı.', true)
       return
     }
 
@@ -476,10 +478,11 @@ function Dashboard({ onLogout }: DashboardProps) {
     try {
       const firstImage = validOffers.find((o) => o.image?.startsWith('http'))?.image ?? null
       const category = categories.find((c) => c.name === selectedCategory)
+      const productName = singleItem ? singleItem.name : liveQuery || validOffers[0].name
       const created = await apiImportLiveProduct({
-        name: liveQuery || validOffers[0].name,
+        name: productName,
         category_id: category?.id ?? categories[0]?.id ?? 1,
-        brand: (liveQuery || validOffers[0].name).split(' ')[0] || '',
+        brand: productName.split(' ')[0] || '',
         image_url: firstImage,
         offers: validOffers.map((item) => ({
           store: item.store,
@@ -501,11 +504,12 @@ function Dashboard({ onLogout }: DashboardProps) {
       setFollowedProducts((previous) =>
         previous.includes(product.id) ? previous : [...previous, product.id]
       )
-      setMessage(`"${product.name}" kataloğa ve takip listene eklendi.`)
+      showMessage(`"${product.name}" kataloğa ve takip listene eklendi.`)
       await openProduct(product)
     } catch (error) {
-      setMessage(
-        error instanceof Error ? error.message : 'Ürün kataloğa eklenemedi.'
+      showMessage(
+        error instanceof Error ? error.message : 'Ürün kataloğa eklenemedi.',
+        true
       )
     } finally {
       setLiveImporting(false)
@@ -550,6 +554,13 @@ function Dashboard({ onLogout }: DashboardProps) {
   )
 
   const roleLabel = userProfile.role === 'admin' ? 'Yönetici' : 'Standart Üye'
+  const specLabels: Record<string, string> = {
+    warranty_months: 'Garanti (Ay)',
+    source: 'Kaynak',
+    storage: 'Depolama',
+    ram: 'RAM',
+    color: 'Renk'
+  }
   const specEntries = Object.entries(productDetail?.specs ?? {})
 
   return (
@@ -571,6 +582,8 @@ function Dashboard({ onLogout }: DashboardProps) {
               onClick={() => {
                 setActivePage(item.name)
                 setSelectedProduct(null)
+                setMessage(null)
+                setProductError('')
                 if (item.name !== 'Ürün Arama') {
                   setSearch('')
                   setSelectedCategory('Tümü')
@@ -611,9 +624,15 @@ function Dashboard({ onLogout }: DashboardProps) {
         </header>
 
         {message && (
-          <div className="price-alert-success toast-banner">
-            <span>{message}</span>
-            <button type="button" onClick={() => setMessage('')}>
+          <div
+            className={
+              message.isError
+                ? 'toast-banner error'
+                : 'price-alert-success toast-banner'
+            }
+          >
+            <span>{message.text}</span>
+            <button type="button" onClick={() => setMessage(null)}>
               ×
             </button>
           </div>
@@ -635,7 +654,7 @@ function Dashboard({ onLogout }: DashboardProps) {
               className="detail-back-button"
               onClick={() => setSelectedProduct(null)}
             >
-              ← Ürünlere Geri Dön
+              ← Geri Dön
             </button>
 
             <div className="detail-card">
@@ -659,7 +678,7 @@ function Dashboard({ onLogout }: DashboardProps) {
                   <div className="specs-list">
                     {specEntries.map(([key, value]) => (
                       <span className="spec-chip" key={key}>
-                        <strong>{key}:</strong> {String(value)}
+                        <strong>{specLabels[key] ?? key}:</strong> {String(value)}
                       </span>
                     ))}
                   </div>
@@ -778,7 +797,7 @@ function Dashboard({ onLogout }: DashboardProps) {
                   <h3>Fiyat Alarmı</h3>
                   <p>Ürün istediğin fiyata düştüğünde canlı bildirim al.</p>
                 </div>
-                <span>♧</span>
+                <span>🔔</span>
               </div>
 
               <div className="price-alert-form">
@@ -898,47 +917,50 @@ function Dashboard({ onLogout }: DashboardProps) {
                   </div>
                 )}
 
-                <div className="product-toolbar">
-                  <input
-                    type="text"
-                    placeholder="Ürün ara... (Canlı için örn: iPhone 16 128 GB)"
-                    value={search}
-                    onChange={(event) => setSearch(event.target.value)}
-                  />
+                {(activePage === 'Ürün Arama' ||
+                  activePage === 'Takip Ettiğim Ürünler') && (
+                  <div className="product-toolbar">
+                    <input
+                      type="text"
+                      placeholder="Ürün ara... (Canlı için örn: iPhone 16 128 GB)"
+                      value={search}
+                      onChange={(event) => setSearch(event.target.value)}
+                    />
 
-                  {activePage === 'Ürün Arama' && (
-                    <button
-                      type="button"
-                      className="live-search-button"
-                      disabled={liveLoading}
-                      onClick={handleLiveSearch}
+                    {activePage === 'Ürün Arama' && (
+                      <button
+                        type="button"
+                        className="live-search-button"
+                        disabled={liveLoading}
+                        onClick={handleLiveSearch}
+                      >
+                        {liveLoading ? 'Aranıyor...' : 'Canlı Mağaza Ara'}
+                      </button>
+                    )}
+
+                    <select
+                      value={selectedCategory}
+                      onChange={(event) => setSelectedCategory(event.target.value)}
                     >
-                      {liveLoading ? 'Aranıyor...' : 'Canlı Mağaza Ara'}
-                    </button>
-                  )}
+                      <option value="Tümü">Tüm Kategoriler</option>
+                      {categories.map((category) => (
+                        <option key={category.id} value={category.name}>
+                          {category.name}
+                        </option>
+                      ))}
+                    </select>
 
-                  <select
-                    value={selectedCategory}
-                    onChange={(event) => setSelectedCategory(event.target.value)}
-                  >
-                    <option value="Tümü">Tüm Kategoriler</option>
-                    {categories.map((category) => (
-                      <option key={category.id} value={category.name}>
-                        {category.name}
-                      </option>
-                    ))}
-                  </select>
-
-                  <select
-                    value={sortOption}
-                    onChange={(event) => setSortOption(event.target.value)}
-                  >
-                    <option value="default">Varsayılan Sıralama</option>
-                    <option value="low">En Düşük Fiyat</option>
-                    <option value="high">En Yüksek Fiyat</option>
-                    <option value="name">Ürün Adına Göre</option>
-                  </select>
-                </div>
+                    <select
+                      value={sortOption}
+                      onChange={(event) => setSortOption(event.target.value)}
+                    >
+                      <option value="default">Varsayılan Sıralama</option>
+                      <option value="low">En Düşük Fiyat</option>
+                      <option value="high">En Yüksek Fiyat</option>
+                      <option value="name">Ürün Adına Göre</option>
+                    </select>
+                  </div>
+                )}
 
                 {activePage === 'Ürün Arama' && (
                   <div className="price-range-bar">
@@ -985,11 +1007,11 @@ function Dashboard({ onLogout }: DashboardProps) {
                               type="button"
                               className="live-import-button"
                               disabled={liveImporting}
-                              onClick={handleImportLive}
+                              onClick={() => handleImportLive()}
                             >
                               {liveImporting
                                 ? 'Ekleniyor...'
-                                : '+ Kataloğa Ekle & Takip Et'}
+                                : '+ Tümünü Kataloğa Ekle'}
                             </button>
                           )}
                           <button
@@ -999,6 +1021,7 @@ function Dashboard({ onLogout }: DashboardProps) {
                               setLiveResults([])
                               setLiveSummary(null)
                               setLiveNote('')
+                              setSearch('')
                             }}
                           >
                             Temizle
@@ -1039,15 +1062,25 @@ function Dashboard({ onLogout }: DashboardProps) {
                           </div>
                           <div className="comparison-product-price">
                             <strong>{formatPrice(item.normalized_price)}</strong>
-                            {item.url && (
-                              <a
-                                href={item.url}
-                                target="_blank"
-                                rel="noreferrer"
+                            <div className="live-row-actions">
+                              <button
+                                type="button"
+                                className="live-row-import-button"
+                                disabled={liveImporting}
+                                onClick={() => handleImportLive(item)}
                               >
-                                Mağazaya Git →
-                              </a>
-                            )}
+                                + Takip Et
+                              </button>
+                              {item.url && (
+                                <a
+                                  href={item.url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                >
+                                  Mağazaya Git →
+                                </a>
+                              )}
+                            </div>
                           </div>
                         </div>
                       ))}
@@ -1082,13 +1115,15 @@ function Dashboard({ onLogout }: DashboardProps) {
                                 <p key={listing.listing_id}>
                                   {listing.store}:{' '}
                                   {formatPrice(listing.current_price)}
-                                  {listing.available &&
-                                  listing.difference_pct !== undefined &&
-                                  listing.difference_pct !== null
-                                    ? Number(listing.difference_pct) === 0
-                                      ? ' (En Ucuz)'
-                                      : ` (+%${Number(listing.difference_pct).toFixed(1)})`
-                                    : ''}
+                                  {!listing.in_stock
+                                    ? ' (Stokta yok)'
+                                    : listing.available &&
+                                        listing.difference_pct !== undefined &&
+                                        listing.difference_pct !== null
+                                      ? Number(listing.difference_pct) === 0
+                                        ? ' (En Ucuz)'
+                                        : ` (+%${Number(listing.difference_pct).toFixed(1)})`
+                                      : ''}
                                 </p>
                               ))}
                             </div>
@@ -1174,7 +1209,10 @@ function Dashboard({ onLogout }: DashboardProps) {
                       ))}
                     </div>
 
-                    {!loadingProducts && sortedProducts.length === 0 && (
+                    {!loadingProducts &&
+                      sortedProducts.length === 0 &&
+                      liveResults.length === 0 &&
+                      !liveNote && (
                       <div className="empty-state">
                         <span>⌕</span>
                         <h3>Ürün bulunamadı</h3>

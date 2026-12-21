@@ -1,14 +1,26 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import './App.css'
 import Auth from './Auth'
 import Dashboard from './Dashboard'
+import { hasToken, logout, me } from './client'
 
 function App() {
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login')
   const [showAuth, setShowAuth] = useState(false)
-  const [showDashboard, setShowDashboard] = useState(false)
+  const [showDashboard, setShowDashboard] = useState(() => hasToken())
+
+  useEffect(() => {
+    if (!hasToken()) return
+    me().catch(() => {
+      logout()
+      setShowDashboard(false)
+    })
+  }, [])
 
   const openAuth = (mode: 'login' | 'register') => {
+    if (window.location.hash) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search)
+    }
     setAuthMode(mode)
     setShowAuth(true)
   }

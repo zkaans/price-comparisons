@@ -10,10 +10,14 @@
 
 .sidebar {
   width: 255px;
-  min-height: 100vh;
+  height: 100vh;
+  position: sticky;
+  top: 0;
+  overflow-y: auto;
+  box-sizing: border-box;
   background: white;
   border-right: 1px solid #eceef3;
-  padding: 30px 20px;
+  padding: 24px 20px;
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
@@ -25,7 +29,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 55px;
+  margin-bottom: 32px;
 }
 
 .dashboard-logo > span:first-child {
@@ -353,14 +357,15 @@
 
 .product-toolbar {
   display: flex;
-  gap: 15px;
+  flex-wrap: wrap;
+  gap: 12px;
   margin-bottom: 25px;
   width: 100%;
 }
 
 .product-toolbar input {
-  flex: 1;
-  min-width: 0;
+  flex: 1 1 260px;
+  min-width: 220px;
   padding: 14px 16px;
   border: 1px solid #d0d5dd;
   border-radius: 10px;
@@ -376,7 +381,7 @@
 }
 
 .product-toolbar select {
-  min-width: 190px;
+  min-width: 165px;
   padding: 14px;
   border: 1px solid #d0d5dd;
   border-radius: 10px;
@@ -1460,4 +1465,57 @@
 .settings-field input[readonly] {
   background: #f8f9fc;
   color: #667085;
+}
+
+.toast-banner.error {
+  margin-top: 18px;
+  padding: 12px 14px;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 600;
+  background: #fef2f2;
+  color: #b42318;
+  border: 1px solid #fecaca;
+}
+
+.comparison-panel .comparison-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+}
+
+.comparison-panel .comparison-item {
+  flex-direction: column;
+  align-items: stretch;
+  margin-bottom: 0;
+}
+
+.comparison-panel .comparison-product-price {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid #e5e7eb;
+  padding-top: 12px;
+}
+
+.live-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.comparison-product-price .live-row-import-button {
+  background: #f0edff;
+  color: #5140ca;
+  border: 1px solid #c7bef8;
+  border-radius: 7px;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.comparison-product-price .live-row-import-button:hover {
+  background: #6654e8;
+  color: #ffffff;
 }
