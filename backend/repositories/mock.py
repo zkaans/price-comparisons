@@ -181,15 +181,20 @@ class MockRepository:
                 "is_active": True,
             }
         stamp = now()
+        seen_stores: set[str] = set()
         for idx, offer in enumerate(offers, 1):
             store_name = offer["store"].strip()
+            store_key = store_name.casefold()
+            if store_key in seen_stores:
+                continue
+            seen_stores.add(store_key)
             price = Decimal(str(offer["price"])).quantize(Decimal("0.01"))
             prev = next(
                 (
                     row
                     for row in self._offers.values()
                     if row["product_id"] == pid
-                    and row["store"].casefold() == store_name.casefold()
+                    and row["store"].casefold() == store_key
                 ),
                 None,
             )
@@ -249,6 +254,7 @@ class MockRepository:
             "timestamp": stamp,
         }
         row["current_price"] = price
+        row["in_stock"] = True
         self._record(lid, price, stamp)
         return event
 

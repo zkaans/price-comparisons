@@ -771,8 +771,12 @@ def import_live_product(
             )
             product_id = int(cur.lastrowid)
 
+    seen_stores: set[int] = set()
     for offer in offers:
         store_id = get_or_create_store(offer["store"])
+        if store_id in seen_stores:
+            continue
+        seen_stores.add(store_id)
         ext_id = sha256(f"{product_id}|{store_id}".encode("utf-8")).hexdigest()
         upsert_listing(
             store_id=store_id,

@@ -37,7 +37,7 @@ def get_store_ids():
 
 def save_listing(product_id: int, store_id: int, offer: dict):
 
-    url = offer["url"]
+    url = str(offer["url"])[:1000]
 
     external_id = f"sync-{product_id}-{store_id}"
 

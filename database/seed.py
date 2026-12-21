@@ -52,7 +52,7 @@ def seed_mock(cur):
         ("Telefon", "iPhone 17", "Apple", "DEMO-1", 64999, {"ram": "8GB", "storage": "128GB", "warranty_months": 24}),
         ("Telefon", "Samsung Galaxy S25", "Samsung", "DEMO-2", 52999, {"ram": "8GB", "storage": "256GB", "warranty_months": 24}),
         ("Bilgisayar", "MacBook Air M4", "Apple", "DEMO-3", 49999, {"ram": "16GB", "ssd": "256GB", "warranty_months": 24}),
-        ("Oyun", "PlayStation 5", "Sony", "DEMO-4", 27999, {"storage": "1TB", "warranty_months": 24}),
+        ("Oyun", "PlayStation 5", "Sony", "DEMO-4", 27999, {"storage": "1TB", "edition": "Digital", "warranty_months": 24}),
         ("Elektronik", "Samsung Galaxy Tab S10", "Samsung", "DEMO-5", 31999, {"storage": "256GB", "warranty_months": 24}),
         ("Bilgisayar", "MacBook Pro M4", "Apple", "DEMO-6", 89999, {"ram": "16GB", "ssd": "512GB", "warranty_months": 24}),
     ]

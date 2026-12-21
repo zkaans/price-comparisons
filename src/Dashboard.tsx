@@ -386,6 +386,7 @@ function Dashboard({ onLogout }: DashboardProps) {
       ])
 
       setProductDetail(detailResult)
+      setSelectedProduct(mapApiProduct(detailResult))
       setHistory(historyResult)
     } catch {
       showMessage('Ürün detayları yüklenemedi.', true)
@@ -557,6 +558,7 @@ function Dashboard({ onLogout }: DashboardProps) {
         apiHistory(selectedProduct.id, 30)
       ])
       setProductDetail(detailResult)
+      setSelectedProduct(mapApiProduct(detailResult))
       setHistory(historyResult)
       loadProducts()
       apiAlerts()
