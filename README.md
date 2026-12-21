@@ -1,32 +1,65 @@
-# React + TypeScript + Vite
+# PriceWise — Fiyat Karşılaştırma ve Takip Platformu
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Farklı mağazalardaki ürün fiyatlarını karşılaştıran, Google Shopping TR üzerinden canlı mağaza araması yapan ve hedef fiyat alarmı sunan tam yığın web uygulaması.
 
-Currently, two official plugins are available:
+## Mimari
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- **`src/` (Frontend):** React 19 + TypeScript + Vite SPA (`App.tsx`, `Auth.tsx`, `Dashboard.tsx`, `client.ts`).
+- **`backend/` (API & Real-Time):** FastAPI, JWT + Argon2id kimlik doğrulama, katalog filtreleme/sıralama, canlı ürün kataloğa ekleme (`POST /products/import-live`), profil güncelleme (`PATCH /auth/me`), TCP fiyat olayı dinleyicisi (`127.0.0.1:9000`) ve WebSocket bildirimleri (`/ws/alerts`).
+- **`database/` (Veritabanı):** MySQL 8 şeması (`schema.sql`), başlangıç/mock verisi (`seed.py`) ve parametreli repository katmanı (`repository.py`).
+- **`scraper/` (Canlı Veri & Eşleştirme):** SerpApi Google Shopping TR sağlayıcısı, veri temizleyici, ürün eşleştirici, fiyat/geçmiş analiz servisleri ve katalog senkronizasyon köprüsü (`run_sync.py`).
+- **`api/` & `vercel.json` (Deploy):** Vercel üzerinde Vite statik arayüz + `/api/*` altında çalışan FastAPI serverless sarmalayıcı.
 
-## React Compiler
+## Yerelde Çalıştırma
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+### 1. Hızlı Başlangıç (Mock Modu — MySQL Gerekmeden)
 
-## Expanding the Oxlint configuration
+```bash
+# Backend kurulumu
+python -m venv backend/.venv
+backend\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt
+backend\.venv\Scripts\python.exe backend/setup_local.py
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
+# Backend sunucusunu başlat (http://127.0.0.1:8000)
+backend\.venv\Scripts\python.exe -m uvicorn backend.main:app --reload
 
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+# Frontend sunucusunu başlat (http://localhost:5173)
+npm install
+npm run dev
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+### 2. MySQL Modu (Kalıcı Veritabanı)
+
+1. Kök `.env.example` dosyasını `.env` olarak kopyalayıp MySQL bilgilerini gir (`DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`).
+2. `database/schema.sql` şemasını MySQL 8'de çalıştır ve başlangıç verisini yükle:
+   ```bash
+   backend\.venv\Scripts\python.exe database/seed.py --mock
+   ```
+3. `backend/.env` içinde `REPOSITORY_MODE=mysql` yap ve sunucuyu başlat.
+
+### 3. Canlı Mağaza Araması (SerpApi)
+
+- Kök `.env` veya `scraper/.env` içine `SERPAPI_KEY=<anahtar>` ekle.
+- Katalog senkronizasyonu:
+  ```bash
+  # Önizleme
+  backend\.venv\Scripts\python.exe -m scraper.run_sync
+  # DB'ye yaz + fiyat değiştiyse TCP alarmı gönder
+  backend\.venv\Scripts\python.exe -m scraper.run_sync --apply
+  ```
+
+## Testler ve Doğrulama
+
+```bash
+# Backend testleri
+backend\.venv\Scripts\python.exe -m pytest backend/tests -q
+
+# Frontend derleme ve lint
+npm run build
+npm run lint
+```
+
+## Demo Hesapları
+
+- **Demo Kullanıcı:** `demo@example.com` / `DemoPass123!`
+- **Admin:** `admin@example.com` (`mock` modunda `backend/.env` içindeki `MOCK_PASSWORD` veya Vercel'de `DemoPass123!`; MySQL `seed.py` ile `AdminPass123!`)
