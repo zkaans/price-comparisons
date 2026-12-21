@@ -105,6 +105,7 @@ function readStoredIds(key: string): number[] {
 
 function Dashboard({ onLogout }: DashboardProps) {
   const [products, setProducts] = useState<Product[]>([])
+  const [allProducts, setAllProducts] = useState<Product[]>([])
   const [categories, setCategories] = useState<Category[]>([])
   const [loadingProducts, setLoadingProducts] = useState(true)
   const [productError, setProductError] = useState('')
@@ -217,7 +218,16 @@ function Dashboard({ onLogout }: DashboardProps) {
       }
 
       const result = await apiSearch(filters)
-      setProducts(result.items.map(mapApiProduct))
+      const mapped = result.items.map(mapApiProduct)
+      setProducts(mapped)
+      if (
+        !search.trim() &&
+        selectedCategory === 'Tümü' &&
+        !minPrice.trim() &&
+        !maxPrice.trim()
+      ) {
+        setAllProducts(mapped)
+      }
     } catch (error) {
       setProductError(
         error instanceof Error ? error.message : 'Ürünler yüklenemedi.'
@@ -244,6 +254,10 @@ function Dashboard({ onLogout }: DashboardProps) {
           fullName: user.full_name || user.email.split('@')[0]
         })
       })
+      .catch(() => {})
+
+    apiSearch({ page: '1', page_size: '100', sort_by: 'id' })
+      .then((result) => setAllProducts(result.items.map(mapApiProduct)))
       .catch(() => {})
   }, [])
 
@@ -294,15 +308,27 @@ function Dashboard({ onLogout }: DashboardProps) {
     return () => socket.close()
   }, [])
 
-  const filteredProducts = useMemo(
-    () =>
-      products.filter(
-        (product) =>
-          activePage !== 'Takip Ettiğim Ürünler' ||
-          followedProducts.includes(product.id)
-      ),
-    [products, activePage, followedProducts]
-  )
+  const filteredProducts = useMemo(() => {
+    const source = activePage === 'Takip Ettiğim Ürünler' ? allProducts : products
+    return source.filter((product) => {
+      if (activePage === 'Takip Ettiğim Ürünler') {
+        if (!followedProducts.includes(product.id)) return false
+        if (
+          search.trim() &&
+          !product.name.toLowerCase().includes(search.trim().toLowerCase())
+        ) {
+          return false
+        }
+        if (
+          selectedCategory !== 'Tümü' &&
+          product.category !== selectedCategory
+        ) {
+          return false
+        }
+      }
+      return true
+    })
+  }, [products, allProducts, activePage, followedProducts, search, selectedCategory])
 
   const sortedProducts = [...filteredProducts].sort((a, b) => {
     if (sortOption === 'low') return (a.price ?? Infinity) - (b.price ?? Infinity)
@@ -463,7 +489,15 @@ function Dashboard({ onLogout }: DashboardProps) {
       })
 
       const product = mapApiProduct(created)
-      await loadProducts()
+      setAllProducts((previous) => {
+        const rest = previous.filter((item) => item.id !== product.id)
+        return [...rest, product]
+      })
+      setProducts((previous) => {
+        const rest = previous.filter((item) => item.id !== product.id)
+        return [...rest, product]
+      })
+      setSearch('')
       setFollowedProducts((previous) =>
         previous.includes(product.id) ? previous : [...previous, product.id]
       )
@@ -511,7 +545,7 @@ function Dashboard({ onLogout }: DashboardProps) {
     onLogout()
   }
 
-  const comparisonProducts = products.filter((product) =>
+  const comparisonProducts = allProducts.filter((product) =>
     compareProducts.includes(product.id)
   )
 
@@ -537,6 +571,12 @@ function Dashboard({ onLogout }: DashboardProps) {
               onClick={() => {
                 setActivePage(item.name)
                 setSelectedProduct(null)
+                if (item.name !== 'Ürün Arama') {
+                  setSearch('')
+                  setSelectedCategory('Tümü')
+                  setMinPrice('')
+                  setMaxPrice('')
+                }
               }}
             >
               <span>{item.icon}</span>
@@ -786,7 +826,7 @@ function Dashboard({ onLogout }: DashboardProps) {
                   <div className="stat-card">
                     <span>⌕</span>
                     <p>Toplam Ürün</p>
-                    <h2>{products.length}</h2>
+                    <h2>{allProducts.length}</h2>
                     <small>Katalogdaki ürünler</small>
                   </div>
                   <div className="stat-card">
