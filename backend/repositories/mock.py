@@ -111,8 +111,18 @@ class MockRepository:
             "email": email,
             "password_hash": password_hash,
             "role": "user",
+            "full_name": None,
         }
         return self._users[uid]
+
+    @atomic
+    def update_user_profile(self, user_id: int, full_name: str) -> dict:
+        user = required(self._users.get(user_id), "User")
+        clean = full_name.strip()
+        if not clean:
+            raise Problem(422, "Blank full name")
+        user["full_name"] = clean
+        return user
 
     @atomic
     def get_user_by_email(self, email):
@@ -134,6 +144,75 @@ class MockRepository:
     def get_product_by_id(self, product_id):
         p = self._products.get(product_id)
         return p if p and p["is_active"] else None
+
+    @atomic
+    def import_live_product(
+        self,
+        name: str,
+        category_id: int,
+        brand: str,
+        image_url: str | None,
+        offers: list[dict],
+    ) -> dict:
+        clean_name = name.strip()
+        existing = next(
+            (
+                p
+                for p in self._products.values()
+                if p["is_active"] and p["name"].casefold() == clean_name.casefold()
+            ),
+            None,
+        )
+        if existing:
+            pid = existing["id"]
+        else:
+            pid = max(self._products, default=0) + 1
+            cat_id = category_id if category_id in self._categories else 1
+            self._products[pid] = {
+                "id": pid,
+                "name": clean_name,
+                "brand": brand.strip() or clean_name.split()[0],
+                "category_id": cat_id,
+                "category": self._categories[cat_id],
+                "model_code": f"LIVE-{pid}",
+                "image_url": image_url,
+                "specs": {"source": "Canlı Arama (SerpApi)"},
+                "description": f"{clean_name} • Canlı aramadan eklendi",
+                "is_active": True,
+            }
+        stamp = now()
+        for idx, offer in enumerate(offers, 1):
+            store_name = offer["store"].strip()
+            price = Decimal(str(offer["price"])).quantize(Decimal("0.01"))
+            prev = next(
+                (
+                    row
+                    for row in self._offers.values()
+                    if row["product_id"] == pid
+                    and row["store"].casefold() == store_name.casefold()
+                ),
+                None,
+            )
+            if prev:
+                prev["current_price"] = price
+                prev["url"] = str(offer["url"])
+                prev["in_stock"] = True
+                prev["is_active"] = True
+                lid = prev["listing_id"]
+            else:
+                lid = max(self._offers, default=100) + 1
+                self._offers[lid] = {
+                    "listing_id": lid,
+                    "product_id": pid,
+                    "store_id": 100 + idx,
+                    "store": store_name,
+                    "current_price": price,
+                    "in_stock": True,
+                    "is_active": True,
+                    "url": str(offer["url"]),
+                }
+            self._record(lid, price, stamp)
+        return self._products[pid]
 
     @atomic
     def get_product_prices(self, product_id):

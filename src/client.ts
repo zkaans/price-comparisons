@@ -8,7 +8,10 @@ async function request(path: string, method = 'GET', body?: unknown, auth = fals
   if (body !== undefined) headers.set('Content-Type', 'application/json')
   if (auth) headers.set('Authorization', 'Bearer ' + token)
   const response = await fetch(base + path, { method, headers, body: JSON.stringify(body) })
-  if (!response.ok) throw new Error((await response.json()).detail || response.statusText)
+  if (!response.ok) {
+    const err = await response.json().catch(() => null)
+    throw new Error(err?.detail || response.statusText)
+  }
   return response
 }
 const json = async (path: string, method = 'GET', body?: unknown, auth = false) =>
@@ -21,9 +24,17 @@ export async function login(email:string,password:string) {
 }
 export function logout() { socket?.close(); token = '' }
 export const me = () => json('/auth/me','GET',undefined,true)
+export const updateMe = (full_name:string) => json('/auth/me','PATCH',{full_name},true)
 export const categories = () => json('/categories')
 export const search = (filters:Record<string,string>) => json('/products?' + new URLSearchParams(filters))
 export const liveSearch = (q:string) => json('/live-search?' + new URLSearchParams({q}))
+export const importLiveProduct = (payload:{
+  name:string
+  category_id?:number
+  brand?:string
+  image_url?:string|null
+  offers:{store:string,price:string,url:string}[]
+}) => json('/products/import-live','POST',payload,true)
 export const detail = (id:number) => json('/products/' + id)
 export const compare = (id:number) => json('/products/' + id + '/prices')
 export const history = (id:number,days=30) => json('/products/' + id + '/history?days=' + days)

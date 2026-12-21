@@ -176,3 +176,28 @@ def test_alerts(client, user, admin):
     assert client.delete(url, headers=admin).status_code == 404
     assert client.delete(url, headers=user).status_code == 204
     assert client.delete(url, headers=user).status_code == 404
+
+
+def test_profile_update_and_live_import(client, user):
+    updated = client.patch("/auth/me", headers=user, json={"full_name": "Kaan Test"})
+    assert updated.status_code == 200 and updated.json()["full_name"] == "Kaan Test"
+    assert client.get("/auth/me", headers=user).json()["full_name"] == "Kaan Test"
+    assert client.patch("/auth/me", headers=user, json={"full_name": "   "}).status_code == 422
+
+    imported = client.post(
+        "/products/import-live",
+        headers=user,
+        json={
+            "name": "iPhone 16 128 GB",
+            "category_id": 2,
+            "brand": "Apple",
+            "offers": [
+                {"store": "Trendyol", "price": "54999.00", "url": "https://www.trendyol.com/p/1"},
+                {"store": "Hepsiburada", "price": "56999.00", "url": "https://www.hepsiburada.com/p/1"},
+            ],
+        },
+    )
+    assert imported.status_code == 201
+    body = imported.json()
+    assert body["min_price"] == "54999.00" and len(body["listings"]) == 2
+    assert client.get(f"/products/{body['id']}").status_code == 200

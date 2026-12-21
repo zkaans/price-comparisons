@@ -8,6 +8,7 @@ from backend.schemas import (
     Checkout,
     Credentials,
     Order,
+    ProfileUpdate,
     Register,
     Target,
     Token,
@@ -40,6 +41,12 @@ def login(body: Credentials, s: AuthService = auth) -> Token:
 def me(user: User = current) -> User:
     """Read the current account without its password hash."""
     return user
+
+
+@router.patch("/auth/me", tags=["Authentication"])
+def update_me(body: ProfileUpdate, user: User = current, s: AuthService = auth) -> User:
+    """Update the current account's display name."""
+    return s.update_profile(user.id, body)
 
 
 @router.post("/orders", tags=["Orders"], status_code=201)

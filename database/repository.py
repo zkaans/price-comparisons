@@ -68,6 +68,7 @@ def _format_user(row: dict) -> dict:
         "email": row["email"],
         "role": row["role"],
         "password_hash": row["password_hash"],
+        "full_name": row.get("full_name"),
     }
 
 
@@ -174,13 +175,14 @@ def create_user(email: str, password_hash: str) -> dict:
             "email": normalized,
             "role": "user",
             "password_hash": password_hash,
+            "full_name": None,
         }
 
 
 def get_user_by_email(email: str) -> dict | None:
     with _db_cursor() as cur:
         cur.execute(
-            "SELECT id, email, role, password_hash FROM users WHERE email = %s",
+            "SELECT id, email, role, password_hash, full_name FROM users WHERE email = %s",
             (email.strip().lower(),),
         )
         row = cur.fetchone()
@@ -190,11 +192,30 @@ def get_user_by_email(email: str) -> dict | None:
 def get_user_by_id(user_id: int) -> dict | None:
     with _db_cursor() as cur:
         cur.execute(
-            "SELECT id, email, role, password_hash FROM users WHERE id = %s",
+            "SELECT id, email, role, password_hash, full_name FROM users WHERE id = %s",
             (user_id,),
         )
         row = cur.fetchone()
         return _format_user(row) if row else None
+
+
+def update_user_profile(user_id: int, full_name: str) -> dict:
+    clean = full_name.strip()
+    if not clean:
+        raise ValueError("Full name cannot be blank")
+    with _db_cursor(commit=True) as cur:
+        cur.execute(
+            "UPDATE users SET full_name = %s WHERE id = %s",
+            (clean, user_id),
+        )
+        cur.execute(
+            "SELECT id, email, role, password_hash, full_name FROM users WHERE id = %s",
+            (user_id,),
+        )
+        row = cur.fetchone()
+        if not row:
+            raise KeyError(f"User not found: {user_id}")
+        return _format_user(row)
 
 
 # --- CATALOG & PRICES (Backend Contract) ---
@@ -653,3 +674,64 @@ def get_or_create_store(name: str, base_url: str = "https://example.com") -> int
             (clean_name, base_url),
         )
         return int(cur.lastrowid)
+
+
+def import_live_product(
+    name: str,
+    category_id: int,
+    brand: str,
+    image_url: str | None,
+    offers: list[dict],
+) -> dict:
+    from hashlib import sha256
+
+    clean_name = name.strip()
+    if not clean_name or not offers:
+        raise ValueError("Product name and offers are required")
+
+    with _db_cursor(commit=True) as cur:
+        cur.execute(
+            "SELECT id FROM products WHERE LOWER(name) = LOWER(%s) AND is_active = TRUE LIMIT 1",
+            (clean_name,),
+        )
+        existing = cur.fetchone()
+        if existing:
+            product_id = int(existing["id"])
+        else:
+            cur.execute("SELECT id FROM categories WHERE id = %s", (category_id,))
+            cat_row = cur.fetchone()
+            if not cat_row:
+                cur.execute("SELECT id FROM categories ORDER BY id ASC LIMIT 1")
+                cat_row = cur.fetchone()
+            resolved_cat = int(cat_row["id"]) if cat_row else category_id
+            cur.execute(
+                """
+                INSERT INTO products (category_id, name, brand, image_url, description)
+                VALUES (%s, %s, %s, %s, %s)
+                """,
+                (
+                    resolved_cat,
+                    clean_name,
+                    brand.strip() or None,
+                    image_url,
+                    f"{clean_name} • Canlı aramadan eklendi",
+                ),
+            )
+            product_id = int(cur.lastrowid)
+
+    for offer in offers:
+        store_id = get_or_create_store(offer["store"])
+        ext_id = sha256(f"{product_id}|{store_id}".encode("utf-8")).hexdigest()
+        upsert_listing(
+            store_id=store_id,
+            external_id=ext_id,
+            url=str(offer["url"])[:1000],
+            current_price=Decimal(str(offer["price"])),
+            in_stock=True,
+            product_id=product_id,
+        )
+
+    product = get_product_by_id(product_id)
+    if not product:
+        raise KeyError(f"Product not found: {product_id}")
+    return product

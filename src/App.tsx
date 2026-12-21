@@ -1,102 +1,81 @@
-
 import { useState } from 'react'
 import './App.css'
 import Auth from './Auth'
 import Dashboard from './Dashboard'
 
 function App() {
-  const [search, setSearch] = useState('')
-  const [selectedCategory, setSelectedCategory] = useState('Tümü')
-
-  const categories = [
-    'Tümü',
-    'Elektronik',
-    'Telefon',
-    'Bilgisayar',
-    'Ev & Yaşam',
-    'Moda',
-    'Oyun'
-  ]
-
-  const handleSearch = () => {
-    if (search.trim()) {
-      alert(`Aradığınız ürün: ${search}`)
-    }
-  }
-
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login')
   const [showAuth, setShowAuth] = useState(false)
   const [showDashboard, setShowDashboard] = useState(false)
 
-if (showDashboard) {
-  return (
-    <Dashboard
-      onLogout={() => {
-        setShowDashboard(false)
-        setShowAuth(true)
-      }}
-    />
-  )
-}
+  const openAuth = (mode: 'login' | 'register') => {
+    setAuthMode(mode)
+    setShowAuth(true)
+  }
 
-if (showAuth) {
-  return (
-    <Auth
-      onBack={() => setShowAuth(false)}
-      onLogin={() => {
-        setShowAuth(false)
-        setShowDashboard(true)
-      }}
-    />
-  )
-}
+  if (showDashboard) {
+    return (
+      <Dashboard
+        onLogout={() => {
+          setShowDashboard(false)
+          openAuth('login')
+        }}
+      />
+    )
+  }
+
+  if (showAuth) {
+    return (
+      <Auth
+        initialMode={authMode}
+        onBack={() => setShowAuth(false)}
+        onLogin={() => {
+          setShowAuth(false)
+          setShowDashboard(true)
+        }}
+      />
+    )
+  }
 
   return (
     <div className="app">
-
-      {/* ÜST MENÜ */}
       <header className="navbar">
         <div className="nav-container">
-
-          <a className="logo" href="#">
+          <a className="logo" href="#anasayfa">
             <span className="logo-icon">P</span>
-            <span>Price<span className="logo-highlight">Wise</span></span>
+            <span>
+              Price<span className="logo-highlight">Wise</span>
+            </span>
           </a>
 
           <nav className="nav-links">
             <a href="#anasayfa">Ana Sayfa</a>
-            <a href="#kategoriler">Kategoriler</a>
-            <a href="#hakkimizda">Hakkımızda</a>
+            <a href="#hakkimizda">Özellikler</a>
           </nav>
 
           <div className="nav-buttons">
-  <button
-    className="login-button"
-    onClick={() => setShowAuth(true)}
-  >
-    Giriş Yap
-  </button>
+            <button
+              className="login-button"
+              type="button"
+              onClick={() => openAuth('login')}
+            >
+              Giriş Yap
+            </button>
 
-  <button
-    className="register-button"
-    onClick={() => setShowAuth(true)}
-  >
-    Ücretsiz Kayıt Ol
-  </button>
-</div>
-
+            <button
+              className="register-button"
+              type="button"
+              onClick={() => openAuth('register')}
+            >
+              Ücretsiz Kayıt Ol
+            </button>
+          </div>
         </div>
       </header>
 
-      {/* ANA KARŞILAMA ALANI */}
       <main>
         <section className="hero" id="anasayfa">
-
           <div className="hero-content">
-
-            <div className="hero-badge">
-              ✦ Akıllı alışverişin yeni adresi
-            </div>
-
             <h1>
               En iyi ürünü,
               <br />
@@ -104,36 +83,27 @@ if (showAuth) {
             </h1>
 
             <p className="hero-description">
-              Binlerce ürünü karşılaştır, farklı mağazaların
-              fiyatlarını incele ve alışverişinde tasarruf et.
+              Mağaza fiyatlarını anlık karşılaştır, canlı Google Shopping
+              sonuçlarını takibe al ve hedef fiyata düştüğünde anında bildirim
+              al.
             </p>
 
-            {/* ARAMA KUTUSU */}
-            <div className="search-box">
-              <span className="search-icon">⌕</span>
-
-              <input
-                type="text"
-                placeholder="Hangi ürünü arıyorsunuz? Örn: iPhone 17"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') handleSearch()
-                }}
-              />
-
-              <button onClick={handleSearch}>
-                Ürün Ara
+            <div className="hero-cta">
+              <button
+                className="register-button"
+                type="button"
+                onClick={() => openAuth('register')}
+              >
+                Ücretsiz Hesap Oluştur
+              </button>
+              <button
+                className="hero-secondary-button"
+                type="button"
+                onClick={() => openAuth('login')}
+              >
+                Giriş Yap
               </button>
             </div>
-
-            <div className="popular-searches">
-              <span>Popüler:</span>
-              <button onClick={() => setSearch('iPhone 17')}>iPhone 17</button>
-              <button onClick={() => setSearch('MacBook')}>MacBook</button>
-              <button onClick={() => setSearch('PlayStation 5')}>PlayStation 5</button>
-            </div>
-
           </div>
 
           <div className="hero-decoration">
@@ -144,86 +114,56 @@ if (showAuth) {
               <span className="price-card-icon">↗</span>
               <div>
                 <strong>Akıllı Fiyat Takibi</strong>
-                <p>Fiyatları karşılaştır, tasarruf et.</p>
+                <p>Gerçek mağaza fiyatlarını anlık karşılaştır.</p>
               </div>
             </div>
 
             <div className="hero-stat">
               <span>✓</span>
-              Güvenilir fiyat karşılaştırma
+              Canlı fiyat alarmı & geçmiş analizi
             </div>
           </div>
-
         </section>
 
-        {/* KATEGORİLER */}
-        <section className="categories-section" id="kategoriler">
-
-          <div className="section-heading">
-            <div>
-              <span className="section-label">KEŞFET</span>
-              <h2>Kategorilere Göz At</h2>
-              <p>Aradığın ürünü kolayca bul.</p>
-            </div>
-          </div>
-
-          <div className="category-list">
-            {categories.map((category, index) => (
-              <button
-                key={category}
-                className={`category-item ${
-                  selectedCategory === category ? 'active' : ''
-                }`}
-                onClick={() => setSelectedCategory(category)}
-              >
-                <span className="category-icon">
-                  {['✦', '⌘', '▣', '▤', '⌂', '◇', '◈'][index]}
-                </span>
-                {category}
-              </button>
-            ))}
-          </div>
-
-          <p className="category-message">
-            Seçilen kategori: <strong>{selectedCategory}</strong>
-          </p>
-
-        </section>
-
-        {/* AVANTAJLAR */}
         <section className="advantages" id="hakkimizda">
-
           <div className="advantage">
             <span>⌕</span>
-            <h3>Kolay Arama</h3>
-            <p>Aradığın ürünlere hızlıca ulaş.</p>
+            <h3>Canlı Mağaza Araması</h3>
+            <p>
+              Anlık mağaza fiyatlarını tara, beğendiğin ürünü tek tıkla takip
+              listene ekle.
+            </p>
           </div>
 
           <div className="advantage">
             <span>⇄</span>
             <h3>Fiyat Karşılaştırma</h3>
-            <p>Farklı mağazaların fiyatlarını incele.</p>
+            <p>
+              Farklı mağazaların güncel fiyatlarını ve en ucuza göre yüzde
+              farkını yan yana gör.
+            </p>
           </div>
 
           <div className="advantage">
             <span>₺</span>
-            <h3>Akıllı Tasarruf</h3>
-            <p>En uygun fiyatı keşfet.</p>
+            <h3>Hedef Fiyat Alarmı</h3>
+            <p>
+              İstediğin hedef fiyatı belirle, ürün o fiyata indiğinde canlı
+              bildirim al.
+            </p>
           </div>
-
         </section>
-
       </main>
 
-      {/* ALT BİLGİ */}
       <footer className="footer">
         <div className="logo">
           <span className="logo-icon">P</span>
-          <span>Price<span className="logo-highlight">Wise</span></span>
+          <span>
+            Price<span className="logo-highlight">Wise</span>
+          </span>
         </div>
-        <p>© 2026 PriceWise. Akıllı alışverişin adresi.</p>
+        <p>© 2026 PriceWise. Akıllı fiyat karşılaştırma platformu.</p>
       </footer>
-
     </div>
   )
 }

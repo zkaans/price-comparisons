@@ -1,7 +1,7 @@
 from backend.core.errors import Problem
 from backend.core.meta import BaseService, register_service
 from backend.core.security import decode, hasher, sign
-from backend.schemas import Credentials, Register, Token, User
+from backend.schemas import Credentials, ProfileUpdate, Register, Token, User
 
 
 @register_service
@@ -30,3 +30,9 @@ class AuthService(BaseService):
         if not user:
             raise Problem(401, "Unknown account")
         return User.model_validate(user), expiry
+
+    def update_profile(self, uid: int, data: ProfileUpdate) -> User:
+        clean = data.full_name.strip()
+        if not clean:
+            raise Problem(422, "Blank full name")
+        return User.model_validate(self.repo.update_user_profile(uid, clean))

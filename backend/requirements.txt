@@ -33,3 +33,4 @@ websockets==16.0
 colorama==0.4.6; sys_platform == "win32"
 pymysql>=1.1.0
 cryptography>=42.0.0
+requests>=2.31.0

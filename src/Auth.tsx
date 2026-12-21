@@ -4,12 +4,13 @@ import { login as apiLogin, register as apiRegister } from './client'
 import './Auth.css'
 
 type AuthProps = {
+  initialMode?: 'login' | 'register'
   onBack: () => void
   onLogin: () => void
 }
 
-function Auth({ onBack, onLogin }: AuthProps) {
-  const [isLogin, setIsLogin] = useState(true)
+function Auth({ initialMode = 'login', onBack, onLogin }: AuthProps) {
+  const [isLogin, setIsLogin] = useState(initialMode !== 'register')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)

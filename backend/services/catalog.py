@@ -37,6 +37,24 @@ class ProductService(BaseService):
             self.summarize(product, result["cheapest"]), listings=result["listings"]
         )
 
+    def import_live(self, body) -> dict:
+        offers = [
+            {
+                "store": o.store.strip(),
+                "price": o.price,
+                "url": str(o.url),
+            }
+            for o in body.offers
+        ]
+        product = self.repo.import_live_product(
+            body.name.strip(),
+            body.category_id,
+            body.brand.strip(),
+            str(body.image_url) if body.image_url else None,
+            offers,
+        )
+        return self.detail(product["id"])
+
     def history(self, pid: int, days: int) -> list[dict]:
         self.find(pid)
         return sorted(

@@ -9,8 +9,15 @@ from datetime import datetime, timezone
 
 from hashlib import sha256
 from decimal import Decimal
+from pathlib import Path
+from dotenv import load_dotenv
 from database.connection import get_connection
-from database.repository import get_products, upsert_listing
+from database.repository import get_or_create_store, get_products, upsert_listing
+
+_ROOT = Path(__file__).resolve().parents[1]
+load_dotenv(_ROOT / ".env", override=False)
+load_dotenv(_ROOT / "backend" / ".env", override=False)
+load_dotenv(_ROOT / "scraper" / ".env", override=False)
 
 from scraper.services.query_builder import build_search_query
 from scraper.services.comparison_service import PriceComparisonService
@@ -179,9 +186,12 @@ def main():
             store_id = store_ids.get(store_name)
 
             if store_id is None:
-                print("Skipped Store:", offer["store"])
-                print("Reason: Store not registered in database")
-                continue
+                if args.apply:
+                    store_id = get_or_create_store(offer["store"])
+                    store_ids[store_name] = store_id
+                else:
+                    print("New Store (will be created on --apply):", offer["store"])
+                    store_id = -1
 
             if not offer.get("url"):
                 print("Skipped Product:", offer["name"])

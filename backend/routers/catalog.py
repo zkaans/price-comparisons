@@ -1,12 +1,12 @@
 from decimal import Decimal
 from typing import Literal
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 from pydantic import PositiveInt
 
-from backend.core.dependencies import service
+from backend.core.dependencies import get_current_user, service
 from backend.core.errors import Problem
-from backend.schemas import Category, Comparison, Detail, Page, Point
+from backend.schemas import Category, Comparison, Detail, LiveImport, Page, Point, User
 from backend.services.catalog import ProductService
 
 router = APIRouter()
@@ -74,3 +74,13 @@ def live_search(q: str = Query(..., min_length=2, max_length=150)) -> dict:
         raise Problem(503, f"Live search unavailable: {exc}") from None
     except Exception as exc:
         raise Problem(503, f"Live search failed: {exc}") from None
+
+
+@router.post("/products/import-live", tags=["Products"], status_code=201)
+def import_live(
+    body: LiveImport,
+    _user: User = Depends(get_current_user),
+    s: ProductService = products,
+) -> Detail:
+    """Save a live-search product and its store offers into the catalog."""
+    return s.import_live(body)

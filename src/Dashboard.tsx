@@ -1,20 +1,20 @@
-
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import './Dashboard.css'
 import {
   categories as apiCategories,
   search as apiSearch,
   liveSearch as apiLiveSearch,
+  importLiveProduct as apiImportLiveProduct,
   detail as apiDetail,
   compare as apiCompare,
   history as apiHistory,
-  checkout as apiCheckout,
-  orders as apiOrders,
   alerts as apiAlerts,
   createAlert as apiCreateAlert,
   removeAlert as apiRemoveAlert,
-  listen,
-  download
+  me as apiMe,
+  updateMe as apiUpdateMe,
+  logout as apiLogout,
+  listen
 } from './client'
 
 type DashboardProps = {
@@ -30,6 +30,7 @@ type Listing = {
   in_stock: boolean
   is_active: boolean
   available: boolean
+  difference_pct?: string | number | null
 }
 
 type Product = {
@@ -65,32 +66,41 @@ type PriceAlert = {
   is_triggered: boolean
 }
 
-type Order = {
-  id: number
-  created_at: string
-  status: string
-  total_amount: string
-  items: {
-    listing_id: number
-    quantity: number
-    product_name: string
-    store: string
-    unit_price: string
-    line_total: string
-  }[]
-}
-
 type UserProfile = {
   fullName: string
   email: string
-  phone: string
-  emailNotifications: boolean
-  priceDropAlerts: boolean
+  role: 'user' | 'admin'
 }
 
 type Category = {
   id: number
   name: string
+}
+
+type LiveOfferItem = {
+  name: string
+  store: string
+  normalized_price: number
+  url: string
+  image?: string
+}
+
+type LiveSummary = {
+  minimum_price?: number
+  average_price?: number
+  savings_percentage?: number
+  store_count?: number
+}
+
+function readStoredIds(key: string): number[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(key) || '[]')
+    return Array.isArray(parsed)
+      ? parsed.filter((id): id is number => typeof id === 'number')
+      : []
+  } catch {
+    return []
+  }
 }
 
 function Dashboard({ onLogout }: DashboardProps) {
@@ -103,13 +113,14 @@ function Dashboard({ onLogout }: DashboardProps) {
   const [search, setSearch] = useState('')
   const [selectedCategory, setSelectedCategory] = useState('Tümü')
   const [sortOption, setSortOption] = useState('default')
+  const [minPrice, setMinPrice] = useState('')
+  const [maxPrice, setMaxPrice] = useState('')
 
   const [followedProducts, setFollowedProducts] = useState<number[]>(() =>
-    JSON.parse(localStorage.getItem('followedProducts') || '[]')
+    readStoredIds('followedProducts')
   )
-
   const [compareProducts, setCompareProducts] = useState<number[]>(() =>
-    JSON.parse(localStorage.getItem('compareProducts') || '[]')
+    readStoredIds('compareProducts')
   )
 
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null)
@@ -118,33 +129,28 @@ function Dashboard({ onLogout }: DashboardProps) {
   const [comparisonData, setComparisonData] = useState<Record<number, Listing[]>>({})
   const [loadingDetail, setLoadingDetail] = useState(false)
 
-  const [orders, setOrders] = useState<Order[]>([])
   const [alerts, setAlerts] = useState<PriceAlert[]>([])
   const [targetPrice, setTargetPrice] = useState('')
   const [priceAlertCreated, setPriceAlertCreated] = useState(false)
 
   const [notifications, setNotifications] = useState<string[]>([])
   const [message, setMessage] = useState('')
-  const [liveResults, setLiveResults] = useState<
-    { name: string; store: string; normalized_price: number; url: string }[]
-  >([])
+
+  const [liveQuery, setLiveQuery] = useState('')
+  const [liveResults, setLiveResults] = useState<LiveOfferItem[]>([])
+  const [liveSummary, setLiveSummary] = useState<LiveSummary | null>(null)
   const [liveLoading, setLiveLoading] = useState(false)
+  const [liveImporting, setLiveImporting] = useState(false)
   const [liveNote, setLiveNote] = useState('')
 
-  const [userProfile, setUserProfile] = useState<UserProfile>(() => {
-    const saved = localStorage.getItem('userProfile')
-    return saved
-      ? JSON.parse(saved)
-      : {
-          fullName: 'Kullanıcı',
-          email: '',
-          phone: '',
-          emailNotifications: true,
-          priceDropAlerts: true
-        }
+  const [userProfile, setUserProfile] = useState<UserProfile>({
+    fullName: 'Kullanıcı',
+    email: '',
+    role: 'user'
   })
-
+  const [savingSettings, setSavingSettings] = useState(false)
   const [settingsSaved, setSettingsSaved] = useState(false)
+  const [settingsError, setSettingsError] = useState('')
 
   const menuItems = [
     { name: 'Genel Bakış', icon: '⌂' },
@@ -152,12 +158,11 @@ function Dashboard({ onLogout }: DashboardProps) {
     { name: 'Fiyat Karşılaştırma', icon: '⇄' },
     { name: 'Takip Ettiğim Ürünler', icon: '♡' },
     { name: 'Fiyat Alarmlarım', icon: '♧' },
-    { name: 'Siparişlerim', icon: '▤' },
     { name: 'Hesap Ayarları', icon: '⚙' }
   ]
 
-  const formatPrice = (price: number | string | null) =>
-    price === null
+  const formatPrice = (price: number | string | null | undefined) =>
+    price === null || price === undefined
       ? 'Fiyat bilgisi yok'
       : Number(price).toLocaleString('tr-TR', {
           style: 'currency',
@@ -168,7 +173,19 @@ function Dashboard({ onLogout }: DashboardProps) {
   const formatDate = (date: string) =>
     new Date(date).toLocaleDateString('tr-TR')
 
-  // Ürünleri ve kategorileri backend'den getir.
+  const mapApiProduct = (item: any): Product => ({
+    id: item.id,
+    name: item.name,
+    category: item.category,
+    category_id: item.category_id,
+    brand: item.brand,
+    price: item.min_price === null ? null : Number(item.min_price),
+    store: item.cheapest?.store ?? null,
+    image: item.image_url ?? '',
+    description: item.description ?? '',
+    listingId: item.cheapest?.listing_id ?? null
+  })
+
   const loadProducts = async () => {
     setLoadingProducts(true)
     setProductError('')
@@ -192,23 +209,15 @@ function Dashboard({ onLogout }: DashboardProps) {
         const category = categories.find((item) => item.name === selectedCategory)
         if (category) filters.category_id = String(category.id)
       }
+      if (minPrice.trim() !== '' && Number(minPrice) >= 0) {
+        filters.min_price = minPrice.trim()
+      }
+      if (maxPrice.trim() !== '' && Number(maxPrice) >= 0) {
+        filters.max_price = maxPrice.trim()
+      }
 
       const result = await apiSearch(filters)
-
-      const formatted: Product[] = result.items.map((item: any) => ({
-        id: item.id,
-        name: item.name,
-        category: item.category,
-        category_id: item.category_id,
-        brand: item.brand,
-        price: item.min_price === null ? null : Number(item.min_price),
-        store: item.cheapest?.store ?? null,
-        image: item.image_url ?? '',
-        description: item.description ?? '',
-        listingId: item.cheapest?.listing_id ?? null
-      }))
-
-      setProducts(formatted)
+      setProducts(result.items.map(mapApiProduct))
     } catch (error) {
       setProductError(
         error instanceof Error ? error.message : 'Ürünler yüklenemedi.'
@@ -223,18 +232,24 @@ function Dashboard({ onLogout }: DashboardProps) {
       .then((data: Category[]) => setCategories(data))
       .catch(() => setCategories([]))
 
-    apiOrders()
-      .then((data: Order[]) => setOrders(data))
-      .catch(() => setOrders([]))
-
     apiAlerts()
       .then((data: PriceAlert[]) => setAlerts(data))
       .catch(() => setAlerts([]))
+
+    apiMe()
+      .then((user: any) => {
+        setUserProfile({
+          email: user.email,
+          role: user.role === 'admin' ? 'admin' : 'user',
+          fullName: user.full_name || user.email.split('@')[0]
+        })
+      })
+      .catch(() => {})
   }, [])
 
   useEffect(() => {
     loadProducts()
-  }, [search, selectedCategory, sortOption, categories])
+  }, [search, selectedCategory, sortOption, minPrice, maxPrice, categories])
 
   useEffect(() => {
     localStorage.setItem('followedProducts', JSON.stringify(followedProducts))
@@ -244,20 +259,22 @@ function Dashboard({ onLogout }: DashboardProps) {
     localStorage.setItem('compareProducts', JSON.stringify(compareProducts))
   }, [compareProducts])
 
-  // Kullanıcı bilgilerini backend'den oku.
+  // Yenileme sonrası localStorage'dan gelen karşılaştırma ürünlerinin mağaza fiyatlarını çek.
   useEffect(() => {
-    import('./client').then(({ me }) => {
-      me()
-        .then((user: any) => {
-          setUserProfile((previous) => ({
+    const missingIds = compareProducts.filter((id) => !comparisonData[id])
+    if (missingIds.length === 0) return
+
+    missingIds.forEach((id) => {
+      apiCompare(id)
+        .then((result) => {
+          setComparisonData((previous) => ({
             ...previous,
-            email: user.email,
-            fullName: user.email.split('@')[0]
+            [id]: result.listings
           }))
         })
         .catch(() => {})
     })
-  }, [])
+  }, [compareProducts])
 
   // Canlı fiyat alarmı bildirimleri.
   useEffect(() => {
@@ -268,6 +285,10 @@ function Dashboard({ onLogout }: DashboardProps) {
         : data?.message || 'Yeni fiyat bildirimi geldi.'
 
       setNotifications((previous) => [notification, ...previous])
+      apiAlerts()
+        .then((updated: PriceAlert[]) => setAlerts(updated))
+        .catch(() => {})
+      loadProducts()
     })
 
     return () => socket.close()
@@ -370,45 +391,6 @@ function Dashboard({ onLogout }: DashboardProps) {
     }
   }
 
-  const handleCreateOrder = async (product: Product) => {
-    try {
-      let listings = productDetail?.listings
-
-      if (!listings) {
-        const detailResult = await apiDetail(product.id)
-        listings = detailResult.listings
-      }
-
-      const availableListing = (listings ?? []).find(
-        (item: Listing) =>
-          item.available &&
-          item.in_stock &&
-          item.is_active &&
-          item.current_price !== null
-      )
-
-      if (!availableListing) {
-        setMessage('Bu ürün için satın alınabilir mağaza bulunamadı.')
-        return
-      }
-
-      await apiCheckout([
-        {
-          listing_id: availableListing.listing_id,
-          quantity: 1
-        }
-      ])
-
-      const updatedOrders = await apiOrders()
-      setOrders(updatedOrders)
-      setSelectedProduct(null)
-      setActivePage('Siparişlerim')
-      setMessage('Sipariş başarıyla oluşturuldu.')
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Sipariş oluşturulamadı.')
-    }
-  }
-
   const handleLiveSearch = async () => {
     const q = search.trim()
     if (q.length < 2) {
@@ -418,14 +400,23 @@ function Dashboard({ onLogout }: DashboardProps) {
     setLiveLoading(true)
     setLiveNote('')
     setLiveResults([])
+    setLiveSummary(null)
+    setLiveQuery(q)
     try {
       const data = await apiLiveSearch(q)
-      const ranked = data?.price_analysis?.ranked_products ?? []
+      const analysis = data?.price_analysis
+      const ranked: LiveOfferItem[] = analysis?.ranked_products ?? []
       if (ranked.length > 0) {
         setLiveResults(ranked)
+        setLiveSummary({
+          minimum_price: analysis.minimum_price,
+          average_price: analysis.average_price,
+          savings_percentage: analysis.savings_percentage,
+          store_count: analysis.store_count
+        })
         setLiveNote(`Tam eşleşen ${ranked.length} mağaza ilanı (en ucuzdan pahalıya)`)
       } else {
-        const fallback = (data?.matching_results?.uncertain ?? [])
+        const fallback: LiveOfferItem[] = (data?.matching_results?.uncertain ?? [])
           .map((item: any) => item.product)
           .filter((p: any) => p?.normalized_price > 0)
           .sort((a: any, b: any) => a.normalized_price - b.normalized_price)
@@ -445,22 +436,87 @@ function Dashboard({ onLogout }: DashboardProps) {
     }
   }
 
-  const handleSaveSettings = (event: FormEvent) => {
-    event.preventDefault()
-    localStorage.setItem('userProfile', JSON.stringify(userProfile))
-    setSettingsSaved(true)
-    window.setTimeout(() => setSettingsSaved(false), 3000)
+  const handleImportLive = async () => {
+    const validOffers = liveResults
+      .filter((item) => item.url && item.url.startsWith('http') && item.normalized_price > 0)
+      .slice(0, 15)
+
+    if (validOffers.length === 0) {
+      setMessage('Kataloğa eklenecek geçerli mağaza bağlantısı bulunamadı.')
+      return
+    }
+
+    setLiveImporting(true)
+    try {
+      const firstImage = validOffers.find((o) => o.image?.startsWith('http'))?.image ?? null
+      const category = categories.find((c) => c.name === selectedCategory)
+      const created = await apiImportLiveProduct({
+        name: liveQuery || validOffers[0].name,
+        category_id: category?.id ?? categories[0]?.id ?? 1,
+        brand: (liveQuery || validOffers[0].name).split(' ')[0] || '',
+        image_url: firstImage,
+        offers: validOffers.map((item) => ({
+          store: item.store,
+          price: Number(item.normalized_price).toFixed(2),
+          url: item.url
+        }))
+      })
+
+      const product = mapApiProduct(created)
+      await loadProducts()
+      setFollowedProducts((previous) =>
+        previous.includes(product.id) ? previous : [...previous, product.id]
+      )
+      setMessage(`"${product.name}" kataloğa ve takip listene eklendi.`)
+      await openProduct(product)
+    } catch (error) {
+      setMessage(
+        error instanceof Error ? error.message : 'Ürün kataloğa eklenemedi.'
+      )
+    } finally {
+      setLiveImporting(false)
+    }
   }
 
-  const handleLogout = async () => {
-    const { logout } = await import('./client')
-    logout()
+  const handleSaveSettings = async (event: FormEvent) => {
+    event.preventDefault()
+    const trimmed = userProfile.fullName.trim()
+    if (!trimmed) return
+
+    setSavingSettings(true)
+    setSettingsError('')
+    setSettingsSaved(false)
+    try {
+      const updated = await apiUpdateMe(trimmed)
+      setUserProfile((previous) => ({
+        ...previous,
+        fullName: updated.full_name || trimmed
+      }))
+      setSettingsSaved(true)
+      window.setTimeout(() => setSettingsSaved(false), 3000)
+    } catch (error) {
+      setSettingsError(
+        error instanceof Error ? error.message : 'Profil güncellenemedi.'
+      )
+    } finally {
+      setSavingSettings(false)
+    }
+  }
+
+  const handleLogout = () => {
+    apiLogout()
+    localStorage.removeItem('followedProducts')
+    localStorage.removeItem('compareProducts')
+    localStorage.removeItem('userProfile')
     onLogout()
   }
 
   const comparisonProducts = products.filter((product) =>
     compareProducts.includes(product.id)
   )
+
+  const roleLabel = userProfile.role === 'admin' ? 'Yönetici' : 'Standart Üye'
+  const specEntries = Object.entries(productDetail?.specs ?? {})
 
   return (
     <div className="dashboard">
@@ -476,6 +532,7 @@ function Dashboard({ onLogout }: DashboardProps) {
           {menuItems.map((item) => (
             <button
               key={item.name}
+              type="button"
               className={activePage === item.name ? 'active' : ''}
               onClick={() => {
                 setActivePage(item.name)
@@ -489,7 +546,9 @@ function Dashboard({ onLogout }: DashboardProps) {
         </nav>
 
         <div className="sidebar-bottom">
-          <button onClick={handleLogout}>↪ Çıkış Yap</button>
+          <button type="button" onClick={handleLogout}>
+            ↪ Çıkış Yap
+          </button>
         </div>
       </aside>
 
@@ -497,29 +556,31 @@ function Dashboard({ onLogout }: DashboardProps) {
         <header className="dashboard-header">
           <div>
             <h1>{selectedProduct ? 'Ürün Detayı' : activePage}</h1>
-            <p>PriceWise kullanıcı paneline hoş geldin.</p>
+            <p>PriceWise fiyat karşılaştırma ve takip paneli.</p>
           </div>
 
           <div className="user-profile">
             <div className="user-avatar">
-              {userProfile.fullName.charAt(0).toUpperCase()}
+              {(userProfile.fullName || 'K').charAt(0).toUpperCase()}
             </div>
             <div>
               <strong>{userProfile.fullName}</strong>
-              <p>Standart Üye</p>
+              <p>{roleLabel}</p>
             </div>
           </div>
         </header>
 
         {message && (
-          <div className="price-alert-success">
-            {message}
-            <button onClick={() => setMessage('')}>×</button>
+          <div className="price-alert-success toast-banner">
+            <span>{message}</span>
+            <button type="button" onClick={() => setMessage('')}>
+              ×
+            </button>
           </div>
         )}
 
         {notifications.length > 0 && (
-          <div className="content-card">
+          <div className="content-card notifications-banner">
             <h3>Canlı Bildirimler</h3>
             {notifications.slice(0, 3).map((item, index) => (
               <p key={index}>🔔 {item}</p>
@@ -530,6 +591,7 @@ function Dashboard({ onLogout }: DashboardProps) {
         {selectedProduct ? (
           <section className="product-detail">
             <button
+              type="button"
               className="detail-back-button"
               onClick={() => setSelectedProduct(null)}
             >
@@ -553,24 +615,37 @@ function Dashboard({ onLogout }: DashboardProps) {
                   {formatPrice(selectedProduct.price)}
                 </div>
 
+                {specEntries.length > 0 && (
+                  <div className="specs-list">
+                    {specEntries.map(([key, value]) => (
+                      <span className="spec-chip" key={key}>
+                        <strong>{key}:</strong> {String(value)}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
                 <div className="detail-store">
                   <span>En Uygun Mağaza</span>
                   <strong>{selectedProduct.store ?? 'Mağaza bilgisi yok'}</strong>
                 </div>
 
                 <div className="detail-actions">
-                  <button onClick={() => toggleFollow(selectedProduct.id)}>
+                  <button
+                    type="button"
+                    onClick={() => toggleFollow(selectedProduct.id)}
+                  >
                     {followedProducts.includes(selectedProduct.id)
                       ? '♥ Takipten Çıkar'
                       : '♡ Takip Et'}
                   </button>
-                  <button onClick={() => toggleCompare(selectedProduct.id)}>
+                  <button
+                    type="button"
+                    onClick={() => toggleCompare(selectedProduct.id)}
+                  >
                     {compareProducts.includes(selectedProduct.id)
                       ? 'Seçimi Kaldır'
                       : '⇄ Karşılaştırmaya Ekle'}
-                  </button>
-                  <button onClick={() => handleCreateOrder(selectedProduct)}>
-                    Sipariş Ver
                   </button>
                 </div>
               </div>
@@ -583,27 +658,44 @@ function Dashboard({ onLogout }: DashboardProps) {
                 <div className="price-history-header">
                   <div>
                     <h3>Mağaza Fiyatları</h3>
-                    <p>Ürünün mağazalardaki güncel fiyatları.</p>
+                    <p>Ürünün mağazalardaki güncel fiyatları ve en ucuza göre farkı.</p>
                   </div>
                   <span>Fiyat Karşılaştırma</span>
                 </div>
 
-                {productDetail?.listings.map((listing) => (
-                  <div className="comparison-item" key={listing.listing_id}>
-                    <div className="comparison-product-info">
-                      <strong>{listing.store}</strong>
-                      <p>{listing.in_stock ? 'Stokta' : 'Stokta yok'}</p>
+                {productDetail?.listings.map((listing) => {
+                  const diff =
+                    listing.difference_pct !== undefined &&
+                    listing.difference_pct !== null
+                      ? Number(listing.difference_pct)
+                      : null
+
+                  return (
+                    <div className="comparison-item" key={listing.listing_id}>
+                      <div className="comparison-product-info">
+                        <strong>{listing.store}</strong>
+                        <p>{listing.in_stock ? 'Stokta' : 'Stokta yok'}</p>
+                        {listing.available && diff !== null && (
+                          <span
+                            className={
+                              diff === 0 ? 'cheapest-badge' : 'price-diff-badge'
+                            }
+                          >
+                            {diff === 0 ? 'En Ucuz' : `+%${diff.toFixed(1)}`}
+                          </span>
+                        )}
+                      </div>
+                      <div className="comparison-product-price">
+                        <strong>{formatPrice(listing.current_price)}</strong>
+                        {listing.url && (
+                          <a href={listing.url} target="_blank" rel="noreferrer">
+                            Mağazaya Git →
+                          </a>
+                        )}
+                      </div>
                     </div>
-                    <div className="comparison-product-price">
-                      <strong>{formatPrice(listing.current_price)}</strong>
-                      {listing.url && (
-                        <a href={listing.url} target="_blank" rel="noreferrer">
-                          Mağazaya Git →
-                        </a>
-                      )}
-                    </div>
-                  </div>
-                ))}
+                  )
+                })}
               </div>
             )}
 
@@ -618,7 +710,10 @@ function Dashboard({ onLogout }: DashboardProps) {
 
               {history.length > 0 ? (
                 history.map((point, index) => (
-                  <div className="comparison-item" key={`${point.listing_id}-${index}`}>
+                  <div
+                    className="comparison-item"
+                    key={`${point.listing_id}-${index}`}
+                  >
                     <div className="comparison-product-info">
                       <strong>{point.store}</strong>
                       <p>{formatDate(point.recorded_at)}</p>
@@ -641,7 +736,7 @@ function Dashboard({ onLogout }: DashboardProps) {
               <div className="price-alert-header">
                 <div>
                   <h3>Fiyat Alarmı</h3>
-                  <p>Ürün istediğin fiyata düştüğünde haberdar ol.</p>
+                  <p>Ürün istediğin fiyata düştüğünde canlı bildirim al.</p>
                 </div>
                 <span>♧</span>
               </div>
@@ -659,6 +754,7 @@ function Dashboard({ onLogout }: DashboardProps) {
                   }}
                 />
                 <button
+                  type="button"
                   disabled={!targetPrice || Number(targetPrice) <= 0}
                   onClick={createPriceAlert}
                 >
@@ -677,9 +773,11 @@ function Dashboard({ onLogout }: DashboardProps) {
               <>
                 <section className="welcome-banner">
                   <div>
-                    <span>PRICEWISE PANEL</span>
                     <h2>Alışverişte akıllı kararlar ver.</h2>
-                    <p>Ürünleri keşfet, fiyatları karşılaştır ve tasarruf et.</p>
+                    <p>
+                      Katalogdaki ürünleri incele, canlı mağaza araması yap ve
+                      hedef fiyat alarmı kur.
+                    </p>
                   </div>
                   <div className="welcome-icon">✦</div>
                 </section>
@@ -689,11 +787,11 @@ function Dashboard({ onLogout }: DashboardProps) {
                     <span>⌕</span>
                     <p>Toplam Ürün</p>
                     <h2>{products.length}</h2>
-                    <small>Backend ürünleri</small>
+                    <small>Katalogdaki ürünler</small>
                   </div>
                   <div className="stat-card">
                     <span>♡</span>
-                    <p>Takip Edilen Ürün</p>
+                    <p>Takip Edilen</p>
                     <h2>{followedProducts.length}</h2>
                     <small>Takip listen</small>
                   </div>
@@ -705,9 +803,9 @@ function Dashboard({ onLogout }: DashboardProps) {
                   </div>
                   <div className="stat-card">
                     <span>₺</span>
-                    <p>Aktif Fiyat Alarmı</p>
+                    <p>Aktif Alarm</p>
                     <h2>{alerts.filter((item) => !item.is_triggered).length}</h2>
-                    <small>Alarm sayısı</small>
+                    <small>Bekleyen alarmlar</small>
                   </div>
                 </section>
 
@@ -717,8 +815,14 @@ function Dashboard({ onLogout }: DashboardProps) {
                     <div className="empty-state">
                       <span>✦</span>
                       <h3>Ürünleri keşfetmeye başla</h3>
-                      <p>İlgilendiğin ürünleri ara ve fiyatlarını incele.</p>
-                      <button onClick={() => setActivePage('Ürün Arama')}>
+                      <p>
+                        Katalogda ara veya Canlı Mağaza Ara ile gerçek fiyatları
+                        çekip takibe al.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setActivePage('Ürün Arama')}
+                      >
                         Ürün Ara
                       </button>
                     </div>
@@ -742,7 +846,7 @@ function Dashboard({ onLogout }: DashboardProps) {
               activePage === 'Fiyat Karşılaştırma') && (
               <section className="product-section">
                 {loadingProducts && <p>Ürünler yükleniyor...</p>}
-                {productError && <p style={{ color: 'red' }}>{productError}</p>}
+                {productError && <p className="inline-error">{productError}</p>}
 
                 {activePage === 'Takip Ettiğim Ürünler' && (
                   <div className="tracked-header">
@@ -765,6 +869,7 @@ function Dashboard({ onLogout }: DashboardProps) {
                   {activePage === 'Ürün Arama' && (
                     <button
                       type="button"
+                      className="live-search-button"
                       disabled={liveLoading}
                       onClick={handleLiveSearch}
                     >
@@ -795,48 +900,126 @@ function Dashboard({ onLogout }: DashboardProps) {
                   </select>
                 </div>
 
-                {activePage === 'Ürün Arama' && (liveNote || liveResults.length > 0) && (
-                  <div className="price-history-card">
-                    <div className="price-history-header">
-                      <div>
-                        <h3>Canlı Mağaza Sonuçları (SerpApi)</h3>
-                        <p>{liveNote}</p>
-                      </div>
+                {activePage === 'Ürün Arama' && (
+                  <div className="price-range-bar">
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder="Min fiyat (TL)"
+                      value={minPrice}
+                      onChange={(event) => setMinPrice(event.target.value)}
+                    />
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder="Max fiyat (TL)"
+                      value={maxPrice}
+                      onChange={(event) => setMaxPrice(event.target.value)}
+                    />
+                    {(minPrice || maxPrice) && (
                       <button
                         type="button"
+                        className="clear-filter-button"
                         onClick={() => {
-                          setLiveResults([])
-                          setLiveNote('')
+                          setMinPrice('')
+                          setMaxPrice('')
                         }}
                       >
-                        Temizle
+                        Fiyat Filtresini Temizle
                       </button>
-                    </div>
-                    {liveResults.map((item, index) => (
-                      <div className="comparison-item" key={`${item.store}-${index}`}>
-                        <div className="comparison-product-info">
-                          <strong>{item.name}</strong>
-                          <p>{item.store}</p>
-                        </div>
-                        <div className="comparison-product-price">
-                          <strong>{formatPrice(item.normalized_price)}</strong>
-                          {item.url && (
-                            <a href={item.url} target="_blank" rel="noreferrer">
-                              Mağazaya Git →
-                            </a>
-                          )}
-                        </div>
-                      </div>
-                    ))}
+                    )}
                   </div>
                 )}
+
+                {activePage === 'Ürün Arama' &&
+                  (liveNote || liveResults.length > 0) && (
+                    <div className="price-history-card">
+                      <div className="price-history-header">
+                        <div>
+                          <h3>Canlı Mağaza Sonuçları (SerpApi)</h3>
+                          <p>{liveNote}</p>
+                        </div>
+                        <div className="live-action-group">
+                          {liveResults.length > 0 && (
+                            <button
+                              type="button"
+                              className="live-import-button"
+                              disabled={liveImporting}
+                              onClick={handleImportLive}
+                            >
+                              {liveImporting
+                                ? 'Ekleniyor...'
+                                : '+ Kataloğa Ekle & Takip Et'}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="clear-filter-button"
+                            onClick={() => {
+                              setLiveResults([])
+                              setLiveSummary(null)
+                              setLiveNote('')
+                            }}
+                          >
+                            Temizle
+                          </button>
+                        </div>
+                      </div>
+
+                      {liveSummary && (
+                        <div className="live-summary-bar">
+                          <span>
+                            En Düşük:{' '}
+                            <strong>{formatPrice(liveSummary.minimum_price)}</strong>
+                          </span>
+                          <span>
+                            Ortalama:{' '}
+                            <strong>{formatPrice(liveSummary.average_price)}</strong>
+                          </span>
+                          <span>
+                            Mağaza: <strong>{liveSummary.store_count}</strong>
+                          </span>
+                          {liveSummary.savings_percentage !== undefined && (
+                            <span className="cheapest-badge">
+                              %{Number(liveSummary.savings_percentage).toFixed(1)}{' '}
+                              tasarruf potansiyeli
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      {liveResults.map((item, index) => (
+                        <div
+                          className="comparison-item"
+                          key={`${item.store}-${index}`}
+                        >
+                          <div className="comparison-product-info">
+                            <strong>{item.name}</strong>
+                            <p>{item.store}</p>
+                          </div>
+                          <div className="comparison-product-price">
+                            <strong>{formatPrice(item.normalized_price)}</strong>
+                            {item.url && (
+                              <a
+                                href={item.url}
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                Mağazaya Git →
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
 
                 {activePage === 'Fiyat Karşılaştırma' && (
                   <div className="comparison-panel">
                     <div className="comparison-header">
                       <div>
                         <h2>Ürün Karşılaştırması</h2>
-                        <p>Seçtiğin ürünlerin fiyatlarını karşılaştır.</p>
+                        <p>Seçtiğin ürünlerin mağaza fiyatlarını yan yana incele.</p>
                       </div>
                       <span>{compareProducts.length}/3 Ürün</span>
                     </div>
@@ -857,13 +1040,24 @@ function Dashboard({ onLogout }: DashboardProps) {
                               <p>{product.category}</p>
                               {comparisonData[product.id]?.map((listing) => (
                                 <p key={listing.listing_id}>
-                                  {listing.store}: {formatPrice(listing.current_price)}
+                                  {listing.store}:{' '}
+                                  {formatPrice(listing.current_price)}
+                                  {listing.available &&
+                                  listing.difference_pct !== undefined &&
+                                  listing.difference_pct !== null
+                                    ? Number(listing.difference_pct) === 0
+                                      ? ' (En Ucuz)'
+                                      : ` (+%${Number(listing.difference_pct).toFixed(1)})`
+                                    : ''}
                                 </p>
                               ))}
                             </div>
                             <div className="comparison-product-price">
                               <strong>{formatPrice(product.price)}</strong>
-                              <button onClick={() => toggleCompare(product.id)}>
+                              <button
+                                type="button"
+                                onClick={() => toggleCompare(product.id)}
+                              >
                                 Kaldır
                               </button>
                             </div>
@@ -874,8 +1068,11 @@ function Dashboard({ onLogout }: DashboardProps) {
                       <div className="empty-state">
                         <span>⇄</span>
                         <h3>Henüz ürün seçmedin</h3>
-                        <p>Ürün Arama sayfasından ürün ekleyebilirsin.</p>
-                        <button onClick={() => setActivePage('Ürün Arama')}>
+                        <p>Ürün Arama sayfasından en fazla 3 ürün ekleyebilirsin.</p>
+                        <button
+                          type="button"
+                          onClick={() => setActivePage('Ürün Arama')}
+                        >
                           Ürünleri Keşfet
                         </button>
                       </div>
@@ -896,20 +1093,30 @@ function Dashboard({ onLogout }: DashboardProps) {
                               'Ürün'
                             )}
                           </div>
-                          <span className="product-category">{product.category}</span>
+                          <span className="product-category">
+                            {product.category}
+                          </span>
                           <h3>{product.name}</h3>
-                          <p className="product-store">{product.store ?? 'Mağaza bilgisi yok'}</p>
+                          <p className="product-store">
+                            {product.store ?? 'Mağaza bilgisi yok'}
+                          </p>
                           <strong className="product-price">
                             {formatPrice(product.price)}
                           </strong>
 
                           <div className="product-actions">
-                            <button onClick={() => toggleFollow(product.id)}>
+                            <button
+                              type="button"
+                              onClick={() => toggleFollow(product.id)}
+                            >
                               {followedProducts.includes(product.id)
                                 ? '♥ Takipten Çıkar'
                                 : '♡ Takip Et'}
                             </button>
-                            <button onClick={() => toggleCompare(product.id)}>
+                            <button
+                              type="button"
+                              onClick={() => toggleCompare(product.id)}
+                            >
                               {compareProducts.includes(product.id)
                                 ? 'Seçimi Kaldır'
                                 : 'Karşılaştır'}
@@ -917,6 +1124,7 @@ function Dashboard({ onLogout }: DashboardProps) {
                           </div>
 
                           <button
+                            type="button"
                             className="detail-open-button"
                             onClick={() => openProduct(product)}
                           >
@@ -930,7 +1138,10 @@ function Dashboard({ onLogout }: DashboardProps) {
                       <div className="empty-state">
                         <span>⌕</span>
                         <h3>Ürün bulunamadı</h3>
-                        <p>Arama kelimeni veya kategoriyi değiştirebilirsin.</p>
+                        <p>
+                          Arama kelimeni, fiyat aralığını veya kategoriyi
+                          değiştirebilirsin.
+                        </p>
                       </div>
                     )}
                   </>
@@ -938,105 +1149,55 @@ function Dashboard({ onLogout }: DashboardProps) {
               </section>
             )}
 
-            {activePage === 'Siparişlerim' && (
-              <section className="content-card">
-                <h3>Siparişlerim</h3>
-
-                <button onClick={() => download()}>
-                  Siparişleri CSV Olarak İndir
-                </button>
-
-                {orders.length > 0 ? (
-                  orders.map((order) => (
-                    <div key={order.id} className="comparison-item">
-                      <div className="comparison-product-info">
-                        <strong>Sipariş #{order.id}</strong>
-                        <p>Sipariş Tarihi: {formatDate(order.created_at)}</p>
-                        <p>Durum: {order.status}</p>
-                        {order.items.map((item, index) => (
-                          <p key={index}>
-                            {item.product_name} · {item.store} · Adet: {item.quantity}
-                          </p>
-                        ))}
-                      </div>
-                      <div className="comparison-product-price">
-                        <strong>{formatPrice(order.total_amount)}</strong>
-                      </div>
-                    </div>
-                  ))
-                ) : (
-                  <div className="empty-state">
-                    <span>▤</span>
-                    <h3>Henüz siparişin bulunmuyor</h3>
-                    <p>Sipariş verdiğinde burada görüntülenecek.</p>
-                  </div>
-                )}
-              </section>
-            )}
-
             {activePage === 'Hesap Ayarları' && (
-              <section className="content-card">
-                <h3>Hesap Ayarları</h3>
+              <section className="settings-section">
+                <h2>Hesap Ayarları</h2>
                 <form onSubmit={handleSaveSettings} className="settings-form">
-                  <label htmlFor="fullName">Ad Soyad</label>
-                  <input
-                    id="fullName"
-                    type="text"
-                    value={userProfile.fullName}
-                    onChange={(event) =>
-                      setUserProfile({ ...userProfile, fullName: event.target.value })
-                    }
-                    required
-                  />
-
-                  <label htmlFor="email">E-posta</label>
-                  <input
-                    id="email"
-                    type="email"
-                    value={userProfile.email}
-                    readOnly
-                  />
-
-                  <label htmlFor="phone">Telefon</label>
-                  <input
-                    id="phone"
-                    type="tel"
-                    value={userProfile.phone}
-                    onChange={(event) =>
-                      setUserProfile({ ...userProfile, phone: event.target.value })
-                    }
-                  />
-
-                  <label>
+                  <div className="settings-field">
+                    <label htmlFor="fullName">Ad Soyad</label>
                     <input
-                      type="checkbox"
-                      checked={userProfile.emailNotifications}
+                      id="fullName"
+                      type="text"
+                      maxLength={120}
+                      value={userProfile.fullName}
                       onChange={(event) =>
                         setUserProfile({
                           ...userProfile,
-                          emailNotifications: event.target.checked
+                          fullName: event.target.value
                         })
                       }
+                      required
                     />
-                    E-posta bildirimleri al
-                  </label>
+                  </div>
 
-                  <label>
+                  <div className="settings-field">
+                    <label htmlFor="email">E-posta</label>
                     <input
-                      type="checkbox"
-                      checked={userProfile.priceDropAlerts}
-                      onChange={(event) =>
-                        setUserProfile({
-                          ...userProfile,
-                          priceDropAlerts: event.target.checked
-                        })
-                      }
+                      id="email"
+                      type="email"
+                      value={userProfile.email}
+                      readOnly
                     />
-                    Fiyat düşüşü bildirimleri al
-                  </label>
+                  </div>
 
-                  <button type="submit">Değişiklikleri Kaydet</button>
-                  {settingsSaved && <p>✓ Ayarlar kaydedildi.</p>}
+                  <div className="settings-field">
+                    <label htmlFor="role">Hesap Rolü</label>
+                    <input id="role" type="text" value={roleLabel} readOnly />
+                  </div>
+
+                  <button
+                    type="submit"
+                    className="settings-save-button"
+                    disabled={savingSettings}
+                  >
+                    {savingSettings ? 'Kaydediliyor...' : 'Değişiklikleri Kaydet'}
+                  </button>
+                  {settingsSaved && (
+                    <p className="settings-success">✓ Profil güncellendi.</p>
+                  )}
+                  {settingsError && (
+                    <p className="inline-error">{settingsError}</p>
+                  )}
                 </form>
               </section>
             )}
@@ -1049,9 +1210,24 @@ function Dashboard({ onLogout }: DashboardProps) {
                     <div className="comparison-product-info">
                       <strong>{alert.product_name}</strong>
                       <p>Hedef: {formatPrice(alert.target_price)}</p>
-                      <p>{alert.is_triggered ? 'Tetiklendi' : 'Bekliyor'}</p>
+                      <span
+                        className={
+                          alert.is_triggered
+                            ? 'cheapest-badge'
+                            : 'price-diff-badge'
+                        }
+                      >
+                        {alert.is_triggered ? 'Tetiklendi' : 'Bekliyor'}
+                      </span>
                     </div>
-                    <button onClick={() => removeMyAlert(alert.id)}>Alarmı Sil</button>
+                    <div className="comparison-product-price">
+                      <button
+                        type="button"
+                        onClick={() => removeMyAlert(alert.id)}
+                      >
+                        Alarmı Sil
+                      </button>
+                    </div>
                   </div>
                 ))}
                 {alerts.length === 0 && <p>Henüz fiyat alarmın bulunmuyor.</p>}

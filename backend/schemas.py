@@ -48,6 +48,25 @@ class User(BaseModel):
     id: PositiveInt
     email: EmailStr
     role: Literal["user", "admin"]
+    full_name: str | None = None
+
+
+class ProfileUpdate(Body):
+    full_name: str = Field(min_length=1, max_length=120)
+
+
+class LiveOffer(Body):
+    store: str = Field(min_length=1, max_length=100)
+    price: Money
+    url: HttpUrl
+
+
+class LiveImport(Body):
+    name: str = Field(min_length=2, max_length=255)
+    category_id: PositiveInt = 1
+    brand: str = Field("", max_length=100)
+    image_url: HttpUrl | None = None
+    offers: list[LiveOffer] = Field(min_length=1, max_length=30)
 
 
 class Token(BaseModel):
