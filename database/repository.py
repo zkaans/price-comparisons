@@ -662,6 +662,58 @@ def upsert_listing(store_id: int, external_id: str, url: str,
         }
 
 
+def update_listing_price(listing_id: int, new_price: float | Decimal) -> dict:
+    """Admin/demo fiyat güncellemesi: listings + price_history + min_price günceller ve Event dict döner."""
+    from datetime import UTC, datetime
+    from uuid import uuid4
+
+    price = Decimal(str(new_price)).quantize(Decimal("0.01"))
+    if price <= 0:
+        raise ValueError("Price must be positive")
+
+    with _db_cursor(commit=True) as cur:
+        cur.execute(
+            "SELECT id, product_id, store_id, current_price FROM product_listings WHERE id = %s FOR UPDATE",
+            (listing_id,),
+        )
+        row = cur.fetchone()
+        if not row:
+            raise KeyError("Listing not found")
+
+        old_price = Decimal(str(row["current_price"]))
+        cur.execute(
+            "UPDATE product_listings SET current_price = %s, in_stock = TRUE WHERE id = %s",
+            (price, listing_id),
+        )
+        if old_price != price:
+            cur.execute(
+                "INSERT INTO price_history (listing_id, price) VALUES (%s, %s)",
+                (listing_id, price),
+            )
+        if row["product_id"] is not None:
+            cur.execute(
+                """
+                UPDATE products
+                SET min_price = (
+                  SELECT MIN(current_price) FROM product_listings
+                  WHERE product_id = %s AND is_active = TRUE AND in_stock = TRUE
+                )
+                WHERE id = %s
+                """,
+                (row["product_id"], row["product_id"]),
+            )
+        return {
+            "event_id": uuid4().hex,
+            "event": "price_updated",
+            "product_id": int(row["product_id"]),
+            "listing_id": int(row["id"]),
+            "store_id": int(row["store_id"]),
+            "old_price": old_price,
+            "new_price": price,
+            "timestamp": datetime.now(UTC).isoformat(),
+        }
+
+
 def get_or_create_store(name: str, base_url: str = "https://example.com") -> int:
     clean_name = name.strip() or "Unknown"
     with _db_cursor(commit=True) as cur:

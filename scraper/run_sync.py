@@ -39,9 +39,7 @@ def save_listing(product_id: int, store_id: int, offer: dict):
 
     url = offer["url"]
 
-    external_id = sha256(
-        f"{product_id}|{url}".encode("utf-8")
-    ).hexdigest()
+    external_id = f"sync-{product_id}-{store_id}"
 
     price = Decimal(str(offer["normalized_price"]))
 
@@ -119,15 +117,7 @@ def notify_price_change(result: dict):
     return "failed"
 
 
-def main():
-
-    parser = argparse.ArgumentParser()
-
-    parser.add_argument("--apply", action="store_true")
-    parser.add_argument("--product-id", type=int)
-
-    args = parser.parse_args()
-
+def run_once(args):
     products = get_products()
     store_ids = get_store_ids()
 
@@ -221,6 +211,28 @@ def main():
 
         print("\nValid Listings:", valid_count)
 
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--product-id", type=int)
+    parser.add_argument(
+        "--interval",
+        type=int,
+        default=0,
+        help="Repeat sync every N seconds (0 = run once)",
+    )
+    args = parser.parse_args()
+
+    try:
+        while True:
+            run_once(args)
+            if args.interval <= 0:
+                break
+            print(f"\nSleeping {args.interval}s before next sync (Ctrl+C to stop)...")
+            time.sleep(args.interval)
+    except KeyboardInterrupt:
+        print("\nSync loop stopped.")
 
 
 if __name__ == "__main__":

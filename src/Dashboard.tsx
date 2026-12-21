@@ -13,6 +13,7 @@ import {
   removeAlert as apiRemoveAlert,
   me as apiMe,
   updateMe as apiUpdateMe,
+  updateListingPrice as apiUpdateListingPrice,
   logout as apiLogout,
   listen
 } from './client'
@@ -153,6 +154,8 @@ function Dashboard({ onLogout }: DashboardProps) {
   const [savingSettings, setSavingSettings] = useState(false)
   const [settingsSaved, setSettingsSaved] = useState(false)
   const [settingsError, setSettingsError] = useState('')
+  const [adminPrices, setAdminPrices] = useState<Record<number, string>>({})
+  const [updatingListingId, setUpdatingListingId] = useState<number | null>(null)
 
   const menuItems = [
     { name: 'Genel Bakış', icon: '⌂' },
@@ -541,6 +544,34 @@ function Dashboard({ onLogout }: DashboardProps) {
     }
   }
 
+  const handleAdminPriceUpdate = async (listingId: number) => {
+    const raw = adminPrices[listingId]?.trim()
+    if (!raw || Number(raw) <= 0 || !selectedProduct) return
+    setUpdatingListingId(listingId)
+    try {
+      await apiUpdateListingPrice(listingId, Number(raw).toFixed(2))
+      showMessage(`Fiyat ${formatPrice(raw)} olarak güncellendi ve alarmlar kontrol edildi.`)
+      setAdminPrices((prev) => ({ ...prev, [listingId]: '' }))
+      const [detailResult, historyResult] = await Promise.all([
+        apiDetail(selectedProduct.id),
+        apiHistory(selectedProduct.id, 30)
+      ])
+      setProductDetail(detailResult)
+      setHistory(historyResult)
+      loadProducts()
+      apiAlerts()
+        .then((updated: PriceAlert[]) => setAlerts(updated))
+        .catch(() => {})
+    } catch (error) {
+      showMessage(
+        error instanceof Error ? error.message : 'Fiyat güncellenemedi.',
+        true
+      )
+    } finally {
+      setUpdatingListingId(null)
+    }
+  }
+
   const handleLogout = () => {
     apiLogout()
     localStorage.removeItem('followedProducts')
@@ -750,6 +781,36 @@ function Dashboard({ onLogout }: DashboardProps) {
                           <a href={listing.url} target="_blank" rel="noreferrer">
                             Mağazaya Git →
                           </a>
+                        )}
+                        {userProfile.role === 'admin' && (
+                          <div className="admin-price-control">
+                            <input
+                              type="number"
+                              min="1"
+                              step="0.01"
+                              placeholder="Yeni fiyat (TL)"
+                              value={adminPrices[listing.listing_id] ?? ''}
+                              onChange={(event) =>
+                                setAdminPrices((prev) => ({
+                                  ...prev,
+                                  [listing.listing_id]: event.target.value
+                                }))
+                              }
+                            />
+                            <button
+                              type="button"
+                              disabled={
+                                updatingListingId === listing.listing_id ||
+                                !adminPrices[listing.listing_id] ||
+                                Number(adminPrices[listing.listing_id]) <= 0
+                              }
+                              onClick={() => handleAdminPriceUpdate(listing.listing_id)}
+                            >
+                              {updatingListingId === listing.listing_id
+                                ? '...'
+                                : 'Fiyat Güncelle'}
+                            </button>
+                          </div>
                         )}
                       </div>
                     </div>

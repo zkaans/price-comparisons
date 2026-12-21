@@ -45,6 +45,7 @@ export const checkout = (items:{listing_id:number,quantity:number}[]) => json('/
 export const orders = () => json('/orders','GET',undefined,true)
 export const getOrder = (id:number) => json('/orders/' + id,'GET',undefined,true)
 export const updateStatus = (id:number,status:string) => json('/orders/' + id + '/status','PATCH',{status},true)
+export const updateListingPrice = (listing_id:number,new_price:string) => json('/admin/listings/' + listing_id,'PATCH',{new_price},true)
 export const createAlert = (product_id:number,target_price:string) => json('/alerts','POST',{product_id,target_price},true)
 export const alerts = () => json('/alerts','GET',undefined,true)
 export const removeAlert = (id:number) => request('/alerts/' + id,'DELETE',undefined,true)

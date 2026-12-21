@@ -149,6 +149,22 @@ def create_app(cfg: Settings) -> FastAPI:
     async def live(ws: WebSocket):
         await app.state.hub.connect(ws)
 
+    @app.patch(
+        "/admin/listings/{listing_id}",
+        tags=["Admin"],
+        dependencies=[Depends(require_admin)],
+    )
+    def admin_update_listing(listing_id: PositiveInt, body: Update) -> Event:
+        """Update a listing price (mock or MySQL) and queue live alert processing."""
+        event = Event.model_validate(
+            app.state.repo.update_listing_price(listing_id, body.new_price)
+        )
+        try:
+            app.state.events.put_nowait(event)
+        except Exception:
+            pass
+        return event
+
     if cfg.repository_mode == "mock":
 
         @app.patch(

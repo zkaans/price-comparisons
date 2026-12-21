@@ -1519,3 +1519,36 @@
   background: #6654e8;
   color: #ffffff;
 }
+
+.admin-price-control {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.admin-price-control input {
+  width: 120px;
+  padding: 6px 8px;
+  border: 1px solid #d0d5dd;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #182230;
+  font-size: 12px;
+}
+
+.comparison-product-price .admin-price-control button {
+  background: #6654e8;
+  color: #ffffff;
+  border: none;
+  border-radius: 7px;
+  padding: 6px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.comparison-product-price .admin-price-control button:disabled {
+  background: #98a2b3;
+  cursor: not-allowed;
+}

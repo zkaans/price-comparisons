@@ -201,3 +201,16 @@ def test_profile_update_and_live_import(client, user):
     body = imported.json()
     assert body["min_price"] == "54999.00" and len(body["listings"]) == 2
     assert client.get(f"/products/{body['id']}").status_code == 200
+
+
+def test_admin_listing_price_update_and_alert(client, user, admin):
+    assert (
+        client.patch("/admin/listings/22", headers=user, json={"new_price": "38999.00"}).status_code
+        == 403
+    )
+    updated = client.patch(
+        "/admin/listings/22", headers=admin, json={"new_price": "38999.00"}
+    )
+    assert updated.status_code == 200
+    assert updated.json()["new_price"] == "38999.00"
+    assert client.get("/products/2").json()["min_price"] == "38999.00"

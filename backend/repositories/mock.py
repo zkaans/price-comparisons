@@ -222,6 +222,9 @@ class MockRepository:
     def get_listing_by_id(self, listing_id):
         return self._offers.get(listing_id)
 
+    def update_listing_price(self, listing_id: int, new_price: Decimal) -> dict:
+        return self.simulate(listing_id, new_price)
+
     @atomic
     def get_price_history(self, product_id, days):
         cutoff = now() - timedelta(days=days)

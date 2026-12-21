@@ -1,6 +1,7 @@
-"""Simulate a committed mock update and send its event over TCP."""
+"""Simulate a committed price update (mock or MySQL) and send its event over TCP."""
 
 import argparse
+from decimal import Decimal
 import json
 import socket
 
@@ -15,23 +16,35 @@ def main():
     parser.add_argument("--price", default="44999.00")
     args = parser.parse_args()
     cfg = Settings()
-    if cfg.repository_mode != "mock" or not cfg.enable_tcp_server:
-        parser.error("Enable mock mode and TCP")
-    with httpx.Client(base_url="http://127.0.0.1:8000", trust_env=False) as client:
-        login = client.post(
-            "/auth/login",
-            json={
-                "email": "admin@example.com",
-                "password": cfg.mock_password.get_secret_value(),
-            },
-        )
-        token = login.raise_for_status().json()["access_token"]
-        response = client.patch(
-            f"/dev/listings/{args.listing}",
-            json={"new_price": args.price},
-            headers={"Authorization": "Bearer " + token},
-        )
-        event = response.raise_for_status().json()
+    if not cfg.enable_tcp_server:
+        parser.error("Enable TCP server (ENABLE_TCP_SERVER=true)")
+
+    if cfg.repository_mode == "mysql":
+        from database.repository import update_listing_price
+
+        raw = update_listing_price(args.listing, Decimal(args.price))
+        event = {
+            **raw,
+            "old_price": str(raw["old_price"]),
+            "new_price": str(raw["new_price"]),
+        }
+    else:
+        with httpx.Client(base_url="http://127.0.0.1:8000", trust_env=False) as client:
+            login = client.post(
+                "/auth/login",
+                json={
+                    "email": "admin@example.com",
+                    "password": cfg.mock_password.get_secret_value(),
+                },
+            )
+            token = login.raise_for_status().json()["access_token"]
+            response = client.patch(
+                f"/dev/listings/{args.listing}",
+                json={"new_price": args.price},
+                headers={"Authorization": "Bearer " + token},
+            )
+            event = response.raise_for_status().json()
+
     event["secret"] = cfg.tcp_shared_secret.get_secret_value()
     with socket.create_connection((cfg.tcp_host, cfg.tcp_port), timeout=4) as sock:
         sock.sendall((json.dumps(event) + "\n").encode())
