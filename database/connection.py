@@ -11,7 +11,6 @@ except ImportError:
 
 
 def get_connection():
-    # shortcut: direct connection per call; switch to a pool (e.g. DBUtils) if concurrency grows
     try:
         return pymysql.connect(
             host=os.getenv("DB_HOST", "127.0.0.1"),

@@ -1,7 +1,9 @@
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from hashlib import sha256
 import json
+from uuid import uuid4
 import pymysql
 
 try:
@@ -592,7 +594,7 @@ def soft_delete_product(product_id: int) -> bool:
 def upsert_listing(store_id: int, external_id: str, url: str,
                    current_price: float | Decimal, in_stock: bool = True,
                    product_id: int | None = None) -> dict:
-    """Scraper giriş noktası: ilanı ve fiyat geçmişini kaydeder; alarm tetiklemeyi backend worker'a bırakır."""
+    """Scraper entry point: upserts listing and price history; alert triggering is handled by backend worker."""
     price = Decimal(str(current_price)).quantize(Decimal("0.01"))
     if price <= 0:
         raise ValueError("Price must be positive")
@@ -663,10 +665,7 @@ def upsert_listing(store_id: int, external_id: str, url: str,
 
 
 def update_listing_price(listing_id: int, new_price: float | Decimal) -> dict:
-    """Admin/demo fiyat güncellemesi: listings + price_history + min_price günceller ve Event dict döner."""
-    from datetime import UTC, datetime
-    from uuid import uuid4
-
+    """Admin/demo price update: updates listing, price_history, and min_price, returning an Event dict."""
     price = Decimal(str(new_price)).quantize(Decimal("0.01"))
     if price <= 0:
         raise ValueError("Price must be positive")
@@ -710,7 +709,7 @@ def update_listing_price(listing_id: int, new_price: float | Decimal) -> dict:
             "store_id": int(row["store_id"]),
             "old_price": old_price,
             "new_price": price,
-            "timestamp": datetime.now(UTC).isoformat(),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
         }
 
 
@@ -735,8 +734,6 @@ def import_live_product(
     image_url: str | None,
     offers: list[dict],
 ) -> dict:
-    from hashlib import sha256
-
     clean_name = name.strip()
     if not clean_name or not offers:
         raise ValueError("Product name and offers are required")
