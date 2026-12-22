@@ -251,7 +251,18 @@ function Dashboard({ onLogout }: DashboardProps) {
       .catch(() => setCategories([]))
 
     apiAlerts()
-      .then((data: PriceAlert[]) => setAlerts(data))
+      .then((data: PriceAlert[]) => {
+        setAlerts(data)
+        const triggered = data
+          .filter((a) => a.is_triggered)
+          .map(
+            (a) =>
+              `${a.product_name} hedef fiyatına (${formatPrice(a.target_price)}) ulaştı!`
+          )
+        if (triggered.length > 0) {
+          setNotifications((prev) => Array.from(new Set([...triggered, ...prev])))
+        }
+      })
       .catch(() => setAlerts([]))
 
     apiMe()
