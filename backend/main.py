@@ -159,10 +159,13 @@ def create_app(cfg: Settings) -> FastAPI:
         event = Event.model_validate(
             app.state.repo.update_listing_price(listing_id, body.new_price)
         )
-        try:
-            app.state.events.put_nowait(event)
-        except Exception:
-            pass
+        if not app.state.workers or os.getenv("VERCEL"):
+            app.state.services["notifications"].claim(event.product_id)
+        else:
+            try:
+                app.state.events.put_nowait(event)
+            except Exception:
+                pass
         return event
 
     if cfg.repository_mode == "mock":
